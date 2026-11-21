@@ -37,7 +37,7 @@ An AI-powered studio where you grow your ideas piece by piece over time and inst
 - **Analyze:** Strengths, gaps, contradictions, risks + a maturity score out of 100 (Scope / Architectural Clarity / Feasibility).
 - **Suggest:** Category-based suggestions (feature / architecture / UX / quick win); **one-click "Add to Project"** turns a suggestion into a new iteration.
 - **Generate Prompt:** Master Prompt, Phased Implementation Plan, or a PRD + ARCHITECTURE + TASKS bundle; Copy / Download .md.
-- **Free Gemini by default:** New workspaces start on Google Gemini's free tier (`gemini-2.5-flash` via the OpenAI-compatible endpoint). Grab a free key at [aistudio.google.com/apikey](https://aistudio.google.com/apikey).
+- **Free Gemini by default:** New workspaces start on Google Gemini's free tier (`gemini-3.5-flash-lite` via the OpenAI-compatible endpoint; `gemini-4-hydrogen` for higher quality). Grab a free key at [aistudio.google.com/apikey](https://aistudio.google.com/apikey).
 - **Provider presets + model picker:** Settings auto-fills Base URL and offers one-click model chips for OpenAI, Gemini, Anthropic + custom Base URL (Ollama, llama.cpp, LM Studio). API keys are stored server-side only and never sent to the client.
 - **Google Sign-In & per-user cloud save:** Sign in with Google (Auth.js / NextAuth v5); projects and settings are scoped to your account (`userId`). Without Google credentials the app runs in guest mode (`userId="local"`) — fully backward-compatible.
 - **Zod validation + repair:** If malformed JSON arrives, the error is fed back to the model and retried up to 2 times; the structure is then normalized (root node, dangling-edge cleanup).
@@ -64,7 +64,7 @@ The database is zero-setup: `data/studio.db` is created automatically, no migrat
 
 1. Open **Settings** (top right).
 2. Pick a provider — **Base URL auto-fills** and known models appear as one-click chips:
-   - **Google Gemini (free tier, default):** paste a free key from [aistudio.google.com/apikey](https://aistudio.google.com/apikey); pick `gemini-2.5-flash` / `flash-lite` / `pro`.
+   - **Google Gemini (free tier, default):** paste a free key from [aistudio.google.com/apikey](https://aistudio.google.com/apikey); pick `gemini-3.5-flash-lite` (fast, stable) or `gemini-4-hydrogen` (stronger). Neon/Carbon are paid.
    - **OpenAI / Anthropic:** your own API key + model chip.
    - **Custom / Local Server:** Base URL `http://localhost:1234/v1` (LM Studio), `http://localhost:11434/v1` (Ollama), `http://localhost:8080/v1` (llama.cpp). API key can be left empty.
 3. Pick or type the model name → **Test Connection** → **Save**. Settings are saved per user.
@@ -154,7 +154,7 @@ Fikirlerinizi zaman içinde parça parça büyütebildiğiniz, her eklemede proj
 - **Analiz Et:** Güçlü yönler, eksikler, çelişkiler, riskler + 100 üzerinden olgunluk skoru (Kapsam / Mimari Netlik / Uygulanabilirlik).
 - **Öner:** Kategori bazlı öneriler (özellik / mimari / UX / hızlı kazanım); **tek tıkla "Projeye Ekle"** öneriyi yeni iterasyona çevirir.
 - **Prompt Çıkar:** Master Prompt, Fazlı Uygulama Planı veya PRD + ARCHITECTURE + TASKS paketi; Kopyala / .md İndir.
-- **Varsayılan ücretsiz Gemini:** Yeni çalışma alanları Google Gemini'nin ücretsiz katmanında başlar (`gemini-2.5-flash`, OpenAI-uyumlu uç). Ücretsiz anahtar: [aistudio.google.com/apikey](https://aistudio.google.com/apikey).
+- **Varsayılan ücretsiz Gemini:** Yeni çalışma alanları Google Gemini'nin ücretsiz katmanında başlar (`gemini-3.5-flash-lite`, OpenAI-uyumlu uç; daha yüksek kalite için `gemini-4-hydrogen`). Ücretsiz anahtar: [aistudio.google.com/apikey](https://aistudio.google.com/apikey).
 - **Sağlayıcı ön ayarları + model seçimi:** Ayarlar Base URL'i otomatik doldurur; OpenAI, Gemini, Anthropic + özel Base URL (Ollama, llama.cpp, LM Studio) için tek tıkla model chip'leri sunar. API anahtarları yalnızca sunucuda saklanır, istemciye asla gönderilmez.
 - **Google girişi + kullanıcı bazlı bulut kaydı:** Google ile giriş yapın (Auth.js / NextAuth v5); projeleriniz ve ayarlarınız hesabınıza (`userId`) kapsanır. Google kimlik bilgileri yoksa uygulama misafir modunda (`userId="local"`) çalışır — mevcut yerel veriler korunur.
 - **Zod doğrulama + onarım:** Bozuk JSON gelirse hata modele geri verilip en fazla 2 kez yeniden denenir; ardından yapı normalize edilir (kök düğüm, sarkan kenar temizliği).
@@ -181,7 +181,7 @@ Veritabanı sıfır kurulumdur: `data/studio.db` otomatik oluşturulur, migratio
 
 1. Sağ üstteki **Ayarlar**'ı açın.
 2. Sağlayıcı seçin — **Base URL otomatik dolar**, bilinen modeller tek tıkla chip olarak gelir:
-   - **Google Gemini (ücretsiz katman, varsayılan):** [aistudio.google.com/apikey](https://aistudio.google.com/apikey) adresinden ücretsiz anahtar alın; `gemini-2.5-flash` / `flash-lite` / `pro` seçin.
+   - **Google Gemini (ücretsiz katman, varsayılan):** [aistudio.google.com/apikey](https://aistudio.google.com/apikey) adresinden ücretsiz anahtar alın; `gemini-3.5-flash-lite` (hızlı, kararlı) veya `gemini-4-hydrogen` (daha güçlü) seçin. Neon/Carbon ücretlidir.
    - **OpenAI / Anthropic:** kendi API anahtarınız + model chip'i.
    - **Özel / Yerel Sunucu:** Base URL `http://localhost:1234/v1` (LM Studio), `http://localhost:11434/v1` (Ollama), `http://localhost:8080/v1` (llama.cpp). API key boş bırakılabilir.
 3. Model adını seçin/yazın → **Bağlantıyı Test Et** → **Kaydet**. Ayarlar kullanıcı bazında saklanır.

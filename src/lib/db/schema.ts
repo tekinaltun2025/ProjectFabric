@@ -86,6 +86,6 @@ export const appSettings = sqliteTable("app_settings", {
   provider: text("provider").notNull().default("gemini"),
   baseUrl: text("base_url").notNull().default("https://generativelanguage.googleapis.com/v1beta/openai"),
   apiKey: text("api_key").notNull().default(""),
-  modelName: text("model_name").notNull().default("gemini-2.5-flash"),
+  modelName: text("model_name").notNull().default("gemini-3.5-flash-lite"),
   temperature: real("temperature").notNull().default(0.3),
 });

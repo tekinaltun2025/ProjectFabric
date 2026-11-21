@@ -114,7 +114,7 @@ export default function SettingsModal({ open, onOpenChange }: { open: boolean; o
           </Field>
           <div className="grid grid-cols-2 gap-3">
             <Field label="Model Adı" hint="Yukarıdaki listeden seçin veya özel model adı yazın.">
-              <Input list="llm-model-options" value={form.modelName} onChange={(e) => setForm((f) => ({ ...f, modelName: e.target.value }))} placeholder="gemini-2.5-flash / gpt-4o / claude-sonnet-4-5" />
+              <Input list="llm-model-options" value={form.modelName} onChange={(e) => setForm((f) => ({ ...f, modelName: e.target.value }))} placeholder="gemini-3.5-flash-lite / gpt-4o / claude-sonnet-4-5" />
               <datalist id="llm-model-options">
                 {PROVIDER_PRESETS[form.provider].models.map((m) => (
                   <option key={m} value={m} />

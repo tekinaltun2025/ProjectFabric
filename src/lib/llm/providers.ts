@@ -25,10 +25,10 @@ export const PROVIDER_PRESETS: Record<Provider, ProviderPreset> = {
   gemini: {
     label: "Google Gemini · ücretsiz katman",
     baseUrl: "https://generativelanguage.googleapis.com/v1beta/openai",
-    defaultModel: "gemini-2.5-flash",
+    defaultModel: "gemini-3.5-flash-lite",
     needsKey: true,
-    models: ["gemini-2.5-flash", "gemini-2.5-flash-lite", "gemini-2.5-pro", "gemini-2.0-flash"],
-    note: "Ücretsiz anahtar: aistudio.google.com/apikey — Flash modelleri ücretsiz katmanda kullanılabilir.",
+    models: ["gemini-3.5-flash-lite", "gemini-4-hydrogen", "gemini-3.5-flash", "gemini-flash-latest", "gemini-4-neon", "gemini-4-carbon"],
+    note: "Ücretsiz anahtar: aistudio.google.com/apikey — gemini-3.5-flash-lite ve gemini-4-hydrogen ücretsiz katmanda (Neon/Carbon ücretli). flash-lite hızlı ve kararlı; hydrogen daha güçlü ama yoğun talepte 503 verebilir.",
   },
   anthropic: {
     label: "Anthropic Claude",

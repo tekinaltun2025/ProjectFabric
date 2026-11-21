@@ -79,7 +79,7 @@ CREATE TABLE IF NOT EXISTS app_settings (
   provider TEXT NOT NULL DEFAULT 'gemini',
   base_url TEXT NOT NULL DEFAULT 'https://generativelanguage.googleapis.com/v1beta/openai',
   api_key TEXT NOT NULL DEFAULT '',
-  model_name TEXT NOT NULL DEFAULT 'gemini-2.5-flash',
+  model_name TEXT NOT NULL DEFAULT 'gemini-3.5-flash-lite',
   temperature REAL NOT NULL DEFAULT 0.3
 );
 `;
