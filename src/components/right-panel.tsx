@@ -52,7 +52,7 @@ export default function RightPanel(p: Props) {
 
   return (
     <aside className="flex w-[380px] shrink-0 flex-col border-l border-edge bg-panel">
-      <div className="shrink-0 space-y-2 border-b border-edge p-3">
+      <div className="flex max-h-[60vh] min-h-0 shrink-0 flex-col border-b border-edge">
         {activeClarify ? (
           <ClarifyBox
             session={activeClarify}
@@ -62,7 +62,7 @@ export default function RightPanel(p: Props) {
             onCancel={p.onCancelClarify}
           />
         ) : (
-          <>
+          <div className="space-y-2 p-3">
             <label className="flex items-center gap-1.5 text-xs font-semibold text-muted">
               <Plus className="h-3.5 w-3.5 text-accent2" /> Projeye Ekleme Yap
             </label>
@@ -84,7 +84,7 @@ export default function RightPanel(p: Props) {
                 <Spinner className="h-3 w-3" /> {p.busy?.message}
               </p>
             )}
-          </>
+          </div>
         )}
       </div>
 
@@ -157,92 +157,101 @@ function ClarifyBox({
   };
 
   return (
-    <div className="space-y-2">
-      <label className="flex items-center gap-1.5 text-xs font-semibold text-accent2">
+    <div className="flex min-h-0 flex-1 flex-col">
+      <label className="flex shrink-0 items-center gap-1.5 px-3 pt-3 text-xs font-semibold text-accent2">
         <MessageCircleQuestion className="h-3.5 w-3.5" /> Netleştirme
       </label>
-      <p className="rounded-md border border-edge bg-panel2/40 p-2 text-[11px] italic text-muted">
-        “{session.userInput}”
-      </p>
 
-      {answeredRounds.length > 0 && (
-        <div className="max-h-40 space-y-1.5 overflow-y-auto rounded-md border border-edge/60 bg-panel2/20 p-2">
-          {answeredRounds.flatMap((r, ri) =>
-            r.questions.map((q) => {
-              const a = r.answers.find((x) => x.questionId === q.id);
-              return (
-                <div key={`${ri}-${q.id}`} className="text-[11px] leading-snug">
-                  <p className="text-muted">S: {q.text}</p>
-                  <p className="text-fg/90">C: {a?.answer || "(boş bırakıldı)"}</p>
-                </div>
-              );
-            })
-          )}
-        </div>
-      )}
+      {/* Kaydırılabilir orta: uzun fikir alıntısı + sorular. Butonlar altta sabit kalır. */}
+      <div className="min-h-0 flex-1 space-y-2 overflow-y-auto px-3 py-2">
+        <p className="max-h-24 overflow-y-auto rounded-md border border-edge bg-panel2/40 p-2 text-[11px] italic text-muted">
+          “{session.userInput}”
+        </p>
 
-      {pending.length > 0 ? (
-        <div className="space-y-2">
-          {pending.map((q, idx) => (
-            <div key={q.id} className="rounded-md border border-accent/30 bg-panel2/40 p-2">
-              <p className="text-xs font-medium">
-                {idx + 1}. {q.text}
-              </p>
-              {q.options.length > 0 && (
-                <div className="mt-1.5 flex flex-wrap gap-1">
-                  {q.options.map((opt) => (
-                    <button
-                      key={opt}
-                      type="button"
-                      disabled={anyBusy}
-                      onClick={() => setAnswers((a) => ({ ...a, [q.id]: opt }))}
-                      className={clsx(
-                        "rounded-full border px-2 py-0.5 text-[10px] transition-colors cursor-pointer",
-                        answers[q.id] === opt
-                          ? "border-accent bg-accent/20 text-accent2"
-                          : "border-edge text-muted hover:text-fg"
-                      )}
-                    >
-                      {opt}
-                    </button>
-                  ))}
-                </div>
-              )}
-              <input
-                className="mt-1.5 w-full rounded-md border border-edge bg-bg px-2 py-1.5 text-xs text-fg outline-none focus:border-accent"
-                placeholder="Yanıtınız… (şık seçebilir veya serbest yazabilirsiniz)"
-                value={answers[q.id] ?? ""}
-                disabled={anyBusy}
-                onChange={(e) => setAnswers((a) => ({ ...a, [q.id]: e.target.value }))}
-                onKeyDown={(e) => {
-                  if (e.key === "Enter" && (e.ctrlKey || e.metaKey)) submitAnswers();
-                }}
-              />
-            </div>
-          ))}
+        {answeredRounds.length > 0 && (
+          <div className="max-h-40 space-y-1.5 overflow-y-auto rounded-md border border-edge/60 bg-panel2/20 p-2">
+            {answeredRounds.flatMap((r, ri) =>
+              r.questions.map((q) => {
+                const a = r.answers.find((x) => x.questionId === q.id);
+                return (
+                  <div key={`${ri}-${q.id}`} className="text-[11px] leading-snug">
+                    <p className="text-muted">S: {q.text}</p>
+                    <p className="text-fg/90">C: {a?.answer || "(boş bırakıldı)"}</p>
+                  </div>
+                );
+              })
+            )}
+          </div>
+        )}
+
+        {pending.length > 0 ? (
+          <div className="space-y-2">
+            {pending.map((q, idx) => (
+              <div key={q.id} className="rounded-md border border-accent/30 bg-panel2/40 p-2">
+                <p className="text-xs font-medium">
+                  {idx + 1}. {q.text}
+                </p>
+                {q.options.length > 0 && (
+                  <div className="mt-1.5 flex flex-wrap gap-1">
+                    {q.options.map((opt) => (
+                      <button
+                        key={opt}
+                        type="button"
+                        disabled={anyBusy}
+                        onClick={() => setAnswers((a) => ({ ...a, [q.id]: opt }))}
+                        className={clsx(
+                          "rounded-full border px-2 py-0.5 text-[10px] transition-colors cursor-pointer",
+                          answers[q.id] === opt
+                            ? "border-accent bg-accent/20 text-accent2"
+                            : "border-edge text-muted hover:text-fg"
+                        )}
+                      >
+                        {opt}
+                      </button>
+                    ))}
+                  </div>
+                )}
+                <input
+                  className="mt-1.5 w-full rounded-md border border-edge bg-bg px-2 py-1.5 text-xs text-fg outline-none focus:border-accent"
+                  placeholder="Yanıtınız… (şık seçebilir veya serbest yazabilirsiniz)"
+                  value={answers[q.id] ?? ""}
+                  disabled={anyBusy}
+                  onChange={(e) => setAnswers((a) => ({ ...a, [q.id]: e.target.value }))}
+                  onKeyDown={(e) => {
+                    if (e.key === "Enter" && (e.ctrlKey || e.metaKey)) submitAnswers();
+                  }}
+                />
+              </div>
+            ))}
+          </div>
+        ) : (
+          <p className="rounded-md border border-added/30 bg-added/5 p-2 text-[11px] text-added">
+            Modelin başka sorusu yok. Son halini kabul etmek için “Ekleme Tamam”a basın.
+          </p>
+        )}
+      </div>
+
+      {/* Alta sabitlenmiş eylem çubuğu — her zaman görünür */}
+      <div className="shrink-0 space-y-2 border-t border-edge/60 p-3">
+        {pending.length > 0 && (
           <Button variant="primary" className="w-full" onClick={submitAnswers} busy={answerBusy} disabled={anyBusy && !answerBusy}>
             <Send className="h-4 w-4" /> Yanıtları Gönder
           </Button>
+        )}
+        <div className="flex gap-2">
+          <Button variant="success" className="flex-1" onClick={onCommit} busy={commitBusy} disabled={anyBusy && !commitBusy}>
+            <CheckCircle2 className="h-4 w-4" /> Ekleme Tamam
+          </Button>
+          <Button variant="ghost" onClick={onCancel} disabled={anyBusy}>
+            Vazgeç
+          </Button>
         </div>
-      ) : (
-        <p className="rounded-md border border-added/30 bg-added/5 p-2 text-[11px] text-added">
-          Modelin başka sorusu yok. Son halini kabul etmek için “Ekleme Tamam”a basın.
-        </p>
-      )}
-
-      <div className="flex gap-2 pt-1">
-        <Button variant="success" className="flex-1" onClick={onCommit} busy={commitBusy} disabled={anyBusy && !commitBusy}>
-          <CheckCircle2 className="h-4 w-4" /> Ekleme Tamam
-        </Button>
-        <Button variant="ghost" onClick={onCancel} disabled={anyBusy}>
-          Vazgeç
-        </Button>
+        {anyBusy && (
+          <p className="flex items-center gap-1.5 text-[11px] text-muted">
+            <Spinner className="h-3 w-3" /> {busy?.message}
+          </p>
+        )}
       </div>
-      {anyBusy && (
-        <p className="flex items-center gap-1.5 text-[11px] text-muted">
-          <Spinner className="h-3 w-3" /> {busy?.message}
-        </p>
-      )}
     </div>
   );
 }
