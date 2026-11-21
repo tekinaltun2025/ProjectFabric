@@ -1,0 +1,508 @@
+"use client";
+
+import { useEffect, useMemo, useState } from "react";
+import { Plus, Copy, Check, Download, Sparkles, MousePointerClick, MessageCircleQuestion, Send, CheckCircle2 } from "lucide-react";
+import clsx from "clsx";
+import type { ProjectDetailDto, VersionDto, SuggestionDto, ClarifySessionDto } from "@/lib/dto";
+import type { PromptFormat } from "@/lib/types";
+import { statusOf } from "@/lib/diff";
+import { NODE_TYPE_META, PRIORITY_LABEL, STATUS_LABEL, CATEGORY_LABEL, FORMAT_LABEL } from "@/lib/node-meta";
+import { formatDate } from "@/lib/client-api";
+import type { BusyState, RightTab } from "./studio";
+import { Badge, Button, EmptyState, ScoreBar, Select, Spinner, Textarea } from "./ui";
+
+interface Props {
+  detail: ProjectDetailDto | null;
+  currentVersion: VersionDto | null;
+  prevVersion: VersionDto | null;
+  latestVersion: VersionDto | null;
+  selectedNodeId: string | null;
+  tab: RightTab;
+  onTabChange: (t: RightTab) => void;
+  onStartClarify: (text: string) => void;
+  onAnswerClarify: (answers: { questionId: string; answer: string }[]) => void;
+  onCommitClarify: () => void;
+  onCancelClarify: () => void;
+  busy: BusyState;
+  onApplySuggestion: (sid: string) => void;
+  onDismissSuggestion: (sid: string) => void;
+  onGeneratePrompt: (format: PromptFormat) => void;
+}
+
+const TABS: { id: RightTab; label: string }[] = [
+  { id: "detail", label: "Detay" },
+  { id: "analysis", label: "Analiz" },
+  { id: "suggestions", label: "Öneriler" },
+  { id: "prompt", label: "Prompt" },
+];
+
+export default function RightPanel(p: Props) {
+  const [input, setInput] = useState("");
+  const activeClarify = p.detail?.clarify?.status === "active" ? p.detail.clarify : null;
+  const startBusy = p.busy?.action === "clarify";
+
+  const submit = () => {
+    const text = input.trim();
+    if (!text || !p.detail || startBusy) return;
+    p.onStartClarify(text);
+    setInput("");
+  };
+
+  const pendingCount = p.detail?.suggestions.filter((s) => s.status === "pending").length ?? 0;
+
+  return (
+    <aside className="flex w-[380px] shrink-0 flex-col border-l border-edge bg-panel">
+      <div className="shrink-0 space-y-2 border-b border-edge p-3">
+        {activeClarify ? (
+          <ClarifyBox
+            session={activeClarify}
+            busy={p.busy}
+            onAnswer={p.onAnswerClarify}
+            onCommit={p.onCommitClarify}
+            onCancel={p.onCancelClarify}
+          />
+        ) : (
+          <>
+            <label className="flex items-center gap-1.5 text-xs font-semibold text-muted">
+              <Plus className="h-3.5 w-3.5 text-accent2" /> Projeye Ekleme Yap
+            </label>
+            <Textarea
+              rows={4}
+              placeholder="Yeni fikir, kural, ekran, özellik veya teknik detay yazın… Model önce netleştirme soruları soracak. (Ctrl+Enter ile gönder)"
+              value={input}
+              disabled={!p.detail || startBusy}
+              onChange={(e) => setInput(e.target.value)}
+              onKeyDown={(e) => {
+                if (e.key === "Enter" && (e.ctrlKey || e.metaKey)) submit();
+              }}
+            />
+            <Button variant="primary" className="w-full" onClick={submit} disabled={!p.detail || !input.trim()} busy={startBusy}>
+              <Sparkles className="h-4 w-4" /> Ekle ve Netleştir
+            </Button>
+            {startBusy && (
+              <p className="flex items-center gap-1.5 text-[11px] text-muted">
+                <Spinner className="h-3 w-3" /> {p.busy?.message}
+              </p>
+            )}
+          </>
+        )}
+      </div>
+
+      <div className="flex shrink-0 border-b border-edge">
+        {TABS.map((t) => (
+          <button
+            key={t.id}
+            onClick={() => p.onTabChange(t.id)}
+            className={clsx(
+              "flex-1 border-b-2 px-2 py-2 text-xs font-medium transition-colors cursor-pointer",
+              p.tab === t.id ? "border-accent text-fg" : "border-transparent text-muted hover:text-fg"
+            )}
+          >
+            {t.label}
+            {t.id === "suggestions" && pendingCount > 0 && (
+              <span className="ml-1 rounded-full bg-accent/20 px-1.5 text-[10px] text-accent2">{pendingCount}</span>
+            )}
+          </button>
+        ))}
+      </div>
+
+      <div className="min-h-0 flex-1 overflow-y-auto p-3">
+        {p.tab === "detail" && <DetailTab detail={p.detail} currentVersion={p.currentVersion} prevVersion={p.prevVersion} selectedNodeId={p.selectedNodeId} />}
+        {p.tab === "analysis" && <AnalysisTab detail={p.detail} currentVersion={p.currentVersion} />}
+        {p.tab === "suggestions" && (
+          <SuggestionsTab
+            detail={p.detail}
+            latestVersion={p.latestVersion}
+            busy={p.busy}
+            onApply={p.onApplySuggestion}
+            onDismiss={p.onDismissSuggestion}
+          />
+        )}
+        {p.tab === "prompt" && <PromptTab detail={p.detail} busy={p.busy} onGenerate={p.onGeneratePrompt} />}
+      </div>
+    </aside>
+  );
+}
+
+/* ---------------- Netleştirme kutusu ---------------- */
+
+function ClarifyBox({
+  session,
+  busy,
+  onAnswer,
+  onCommit,
+  onCancel,
+}: {
+  session: ClarifySessionDto;
+  busy: BusyState;
+  onAnswer: (answers: { questionId: string; answer: string }[]) => void;
+  onCommit: () => void;
+  onCancel: () => void;
+}) {
+  const pending = session.pendingQuestions;
+  const [answers, setAnswers] = useState<Record<string, string>>({});
+  // Yeni tur geldiğinde yanıt alanlarını sıfırla.
+  useEffect(() => {
+    setAnswers({});
+  }, [session.id, session.rounds.length]);
+
+  const answerBusy = busy?.action === "clarify-answer";
+  const commitBusy = busy?.action === "commit";
+  const anyBusy = !!busy;
+  const answeredRounds = session.rounds.filter((r) => r.answers.length > 0);
+
+  const submitAnswers = () => {
+    if (anyBusy) return;
+    onAnswer(pending.map((q) => ({ questionId: q.id, answer: answers[q.id] ?? "" })));
+  };
+
+  return (
+    <div className="space-y-2">
+      <label className="flex items-center gap-1.5 text-xs font-semibold text-accent2">
+        <MessageCircleQuestion className="h-3.5 w-3.5" /> Netleştirme
+      </label>
+      <p className="rounded-md border border-edge bg-panel2/40 p-2 text-[11px] italic text-muted">
+        “{session.userInput}”
+      </p>
+
+      {answeredRounds.length > 0 && (
+        <div className="max-h-40 space-y-1.5 overflow-y-auto rounded-md border border-edge/60 bg-panel2/20 p-2">
+          {answeredRounds.flatMap((r, ri) =>
+            r.questions.map((q) => {
+              const a = r.answers.find((x) => x.questionId === q.id);
+              return (
+                <div key={`${ri}-${q.id}`} className="text-[11px] leading-snug">
+                  <p className="text-muted">S: {q.text}</p>
+                  <p className="text-fg/90">C: {a?.answer || "(boş bırakıldı)"}</p>
+                </div>
+              );
+            })
+          )}
+        </div>
+      )}
+
+      {pending.length > 0 ? (
+        <div className="space-y-2">
+          {pending.map((q, idx) => (
+            <div key={q.id} className="rounded-md border border-accent/30 bg-panel2/40 p-2">
+              <p className="text-xs font-medium">
+                {idx + 1}. {q.text}
+              </p>
+              {q.options.length > 0 && (
+                <div className="mt-1.5 flex flex-wrap gap-1">
+                  {q.options.map((opt) => (
+                    <button
+                      key={opt}
+                      type="button"
+                      disabled={anyBusy}
+                      onClick={() => setAnswers((a) => ({ ...a, [q.id]: opt }))}
+                      className={clsx(
+                        "rounded-full border px-2 py-0.5 text-[10px] transition-colors cursor-pointer",
+                        answers[q.id] === opt
+                          ? "border-accent bg-accent/20 text-accent2"
+                          : "border-edge text-muted hover:text-fg"
+                      )}
+                    >
+                      {opt}
+                    </button>
+                  ))}
+                </div>
+              )}
+              <input
+                className="mt-1.5 w-full rounded-md border border-edge bg-bg px-2 py-1.5 text-xs text-fg outline-none focus:border-accent"
+                placeholder="Yanıtınız… (şık seçebilir veya serbest yazabilirsiniz)"
+                value={answers[q.id] ?? ""}
+                disabled={anyBusy}
+                onChange={(e) => setAnswers((a) => ({ ...a, [q.id]: e.target.value }))}
+                onKeyDown={(e) => {
+                  if (e.key === "Enter" && (e.ctrlKey || e.metaKey)) submitAnswers();
+                }}
+              />
+            </div>
+          ))}
+          <Button variant="primary" className="w-full" onClick={submitAnswers} busy={answerBusy} disabled={anyBusy && !answerBusy}>
+            <Send className="h-4 w-4" /> Yanıtları Gönder
+          </Button>
+        </div>
+      ) : (
+        <p className="rounded-md border border-added/30 bg-added/5 p-2 text-[11px] text-added">
+          Modelin başka sorusu yok. Son halini kabul etmek için “Ekleme Tamam”a basın.
+        </p>
+      )}
+
+      <div className="flex gap-2 pt-1">
+        <Button variant="success" className="flex-1" onClick={onCommit} busy={commitBusy} disabled={anyBusy && !commitBusy}>
+          <CheckCircle2 className="h-4 w-4" /> Ekleme Tamam
+        </Button>
+        <Button variant="ghost" onClick={onCancel} disabled={anyBusy}>
+          Vazgeç
+        </Button>
+      </div>
+      {anyBusy && (
+        <p className="flex items-center gap-1.5 text-[11px] text-muted">
+          <Spinner className="h-3 w-3" /> {busy?.message}
+        </p>
+      )}
+    </div>
+  );
+}
+
+/* ---------------- Detay sekmesi ---------------- */
+
+function DetailTab({ detail, currentVersion, prevVersion, selectedNodeId }: { detail: ProjectDetailDto | null; currentVersion: VersionDto | null; prevVersion: VersionDto | null; selectedNodeId: string | null }) {
+  const node = useMemo(() => {
+    if (!selectedNodeId) return null;
+    return (
+      currentVersion?.structure.nodes.find((n) => n.id === selectedNodeId) ??
+      prevVersion?.structure.nodes.find((n) => n.id === selectedNodeId) ??
+      null
+    );
+  }, [selectedNodeId, currentVersion, prevVersion]);
+
+  if (!detail || !currentVersion) {
+    return <EmptyState title="Proje seçilmedi" hint="Soldan bir proje seçin." />;
+  }
+
+  if (node && selectedNodeId) {
+    const meta = NODE_TYPE_META[node.type];
+    const removed = !currentVersion.structure.nodes.some((n) => n.id === selectedNodeId);
+    const history = detail.versions
+      .map((v) => ({ v, n: v.structure.nodes.find((x) => x.id === selectedNodeId) }))
+      .filter((h) => h.n);
+    return (
+      <div className="space-y-3">
+        <div className="rounded-lg border border-edge bg-panel2/50 p-3">
+          <div className="flex flex-wrap items-center gap-2">
+            <h3 className="text-sm font-bold">{node.title}</h3>
+            {removed && <Badge tone="removed">- Kaldırıldı</Badge>}
+          </div>
+          <p className="mt-0.5 text-[10px] uppercase tracking-wide" style={{ color: meta.color }}>{meta.label}</p>
+          <p className="mt-2 text-xs text-fg/90">{node.description || "Açıklama yok."}</p>
+          <div className="mt-2 flex flex-wrap gap-1">
+            <Badge>Öncelik: {PRIORITY_LABEL[node.priority]}</Badge>
+            <Badge>Durum: {STATUS_LABEL[node.status]}</Badge>
+            <Badge className="font-mono">{node.id}</Badge>
+            {node.parentId && <Badge>Ebeveyn: {node.parentId}</Badge>}
+          </div>
+        </div>
+        <div>
+          <h4 className="mb-1.5 text-xs font-semibold text-muted">Bu bileşenin versiyon geçmişi</h4>
+          <div className="space-y-1.5">
+            {history.map(({ v, n }) => {
+              const st = statusOf(v.diff, "nodes", selectedNodeId);
+              return (
+                <div key={v.id} className={clsx("rounded-md border p-2 text-xs", st === "added" ? "border-added/40 bg-added/5" : st === "modified" ? "border-modified/40 bg-modified/5" : "border-edge bg-panel2/30")}>
+                  <div className="flex items-center gap-2">
+                    <span className="font-bold">v{v.versionNumber}</span>
+                    {st === "added" && <Badge tone="added">+ Eklendi</Badge>}
+                    {st === "modified" && <Badge tone="modified">~ Değişti</Badge>}
+                    <span className="ml-auto text-[10px] text-muted">{formatDate(v.createdAt)}</span>
+                  </div>
+                  <p className="mt-1 font-medium">{n!.title}</p>
+                  {n!.description && <p className="mt-0.5 text-muted">{n!.description}</p>}
+                </div>
+              );
+            })}
+            {history.length === 0 && <p className="text-xs text-muted">Bu düğüm hiçbir versiyonda bulunamadı.</p>}
+          </div>
+        </div>
+      </div>
+    );
+  }
+
+  const s = currentVersion.structure;
+  return (
+    <div className="space-y-3">
+      <div className="rounded-lg border border-edge bg-panel2/50 p-3">
+        <h3 className="text-sm font-bold">{detail.project.title} <span className="text-muted">v{currentVersion.versionNumber}</span></h3>
+        {detail.project.description && <p className="mt-1 text-xs text-muted">{detail.project.description}</p>}
+        <dl className="mt-2 space-y-1.5 text-xs">
+          <div><dt className="inline font-semibold text-muted">Özet: </dt><dd className="inline">{s.overview.summary || "—"}</dd></div>
+          <div><dt className="inline font-semibold text-muted">Problem: </dt><dd className="inline">{s.overview.problem || "—"}</dd></div>
+          <div><dt className="inline font-semibold text-muted">Hedef Kitle: </dt><dd className="inline">{s.overview.targetAudience || "—"}</dd></div>
+        </dl>
+      </div>
+      <div className="grid grid-cols-3 gap-2 text-center">
+        <Stat label="Düğüm" value={s.nodes.length} />
+        <Stat label="Bağlantı" value={s.edges.length} />
+        <Stat label="Versiyon" value={detail.versions.length} />
+      </div>
+      <p className="flex items-start gap-2 rounded-md border border-edge bg-panel2/30 p-2.5 text-[11px] text-muted">
+        <MousePointerClick className="mt-0.5 h-3.5 w-3.5 shrink-0" />
+        Haritada bir düğüme tıklayarak detayını ve versiyonlar boyunca nasıl değiştiğini burada inceleyebilirsiniz.
+      </p>
+    </div>
+  );
+}
+
+function Stat({ label, value }: { label: string; value: number }) {
+  return (
+    <div className="rounded-md border border-edge bg-panel2/50 py-2">
+      <p className="text-lg font-bold text-accent2">{value}</p>
+      <p className="text-[10px] text-muted">{label}</p>
+    </div>
+  );
+}
+
+/* ---------------- Analiz sekmesi ---------------- */
+
+function AnalysisTab({ detail, currentVersion }: { detail: ProjectDetailDto | null; currentVersion: VersionDto | null }) {
+  if (!detail || detail.analyses.length === 0) {
+    return <EmptyState title="Henüz analiz raporu yok" hint="Üst araç çubuğundaki 'Analiz Et' butonu, güncel yapıyı eleştirel bir mimar gözüyle inceleyip olgunluk skoru üretir." />;
+  }
+  const forVersion = currentVersion ? detail.analyses.filter((a) => a.versionId === currentVersion.id) : [];
+  const shown = forVersion.length > 0 ? forVersion : detail.analyses;
+  return (
+    <div className="space-y-4">
+      {forVersion.length === 0 && (
+        <p className="rounded-md border border-edge bg-panel2/40 p-2 text-[11px] text-muted">
+          Seçili versiyon için analiz yok; en güncel rapor gösteriliyor.
+        </p>
+      )}
+      {shown.map((a) => (
+        <div key={a.id} className="space-y-3 rounded-lg border border-edge bg-panel2/40 p-3">
+          <div className="flex items-center justify-between">
+            <div>
+              <p className="text-xs text-muted">Olgunluk Skoru · v{a.versionNumber}</p>
+              <p className="text-2xl font-bold text-accent2">{a.readinessScore}<span className="text-sm text-muted">/100</span></p>
+            </div>
+            <span className="text-[10px] text-muted">{formatDate(a.createdAt)}</span>
+          </div>
+          <div className="space-y-2">
+            <ScoreBar label="Kapsam" value={a.report.scores.scope} />
+            <ScoreBar label="Mimari Netlik" value={a.report.scores.architectureClarity} />
+            <ScoreBar label="Uygulanabilirlik" value={a.report.scores.feasibility} />
+          </div>
+          <ReportList title="Güçlü Yönler" items={a.report.strengths} tone="added" />
+          <ReportList title="Eksik / Tanımsız Noktalar" items={a.report.gaps} tone="modified" />
+          <ReportList title="Mantıksal Çelişkiler" items={a.report.contradictions} tone="removed" />
+          <ReportList title="Teknik Riskler ve Darboğazlar" items={a.report.risks} tone="removed" />
+        </div>
+      ))}
+    </div>
+  );
+}
+
+function ReportList({ title, items, tone }: { title: string; items: string[]; tone: "added" | "modified" | "removed" }) {
+  if (items.length === 0) return null;
+  return (
+    <div>
+      <h4 className={clsx("mb-1 text-xs font-bold", tone === "added" ? "text-added" : tone === "modified" ? "text-modified" : "text-removed")}>{title}</h4>
+      <ul className="space-y-1">
+        {items.map((it, i) => (
+          <li key={i} className="rounded bg-panel2/60 px-2 py-1.5 text-[11px] leading-snug text-fg/90">{it}</li>
+        ))}
+      </ul>
+    </div>
+  );
+}
+
+/* ---------------- Öneriler sekmesi ---------------- */
+
+function SuggestionsTab({ detail, latestVersion, busy, onApply, onDismiss }: { detail: ProjectDetailDto | null; latestVersion: VersionDto | null; busy: BusyState; onApply: (sid: string) => void; onDismiss: (sid: string) => void }) {
+  if (!detail || detail.suggestions.length === 0) {
+    return <EmptyState title="Henüz öneri yok" hint="'Öner' butonu projenin olgunluğuna uygun özellik, mimari, UX ve hızlı kazanım önerileri üretir. Her öneri tek tıkla projeye eklenebilir." />;
+  }
+  const order = ["feature", "architecture", "ux", "quick_win"];
+  const sorted = [...detail.suggestions].sort((a, b) => order.indexOf(a.category) - order.indexOf(b.category));
+  const applyBusy = busy?.action === "apply";
+  return (
+    <div className="space-y-2">
+      {latestVersion && (
+        <p className="text-[11px] text-muted">Öneriler güncel yapı (v{latestVersion.versionNumber}) esas alınarak üretilir. “Projeye Ekle” öneriyi yeni bir ekleme olarak işleyip versiyonu ilerletir.</p>
+      )}
+      {sorted.map((s) => (
+        <SuggestionCard key={s.id} s={s} applyBusy={applyBusy} onApply={onApply} onDismiss={onDismiss} />
+      ))}
+    </div>
+  );
+}
+
+function SuggestionCard({ s, applyBusy, onApply, onDismiss }: { s: SuggestionDto; applyBusy: boolean; onApply: (sid: string) => void; onDismiss: (sid: string) => void }) {
+  return (
+    <div className={clsx("rounded-lg border p-3", s.status === "pending" ? "border-edge bg-panel2/40" : "border-edge/50 bg-panel2/20 opacity-70")}>
+      <div className="flex items-center gap-2">
+        <Badge tone="accent">{CATEGORY_LABEL[s.category]}</Badge>
+        <span className="text-[10px] text-muted">v{s.versionNumber}</span>
+        {s.status === "applied" && <Badge tone="added">✓ Uygulandı</Badge>}
+        {s.status === "dismissed" && <Badge tone="removed">Reddedildi</Badge>}
+      </div>
+      <h4 className="mt-1.5 text-sm font-semibold">{s.title}</h4>
+      <p className="mt-1 text-[11px] leading-snug text-muted">{s.description}</p>
+      {s.impact && <p className="mt-1 text-[10px] italic text-accent2">Etki: {s.impact}</p>}
+      {s.status === "pending" && (
+        <div className="mt-2 flex gap-2">
+          <Button variant="success" size="sm" onClick={() => onApply(s.id)} busy={applyBusy}>
+            <Plus className="h-3 w-3" /> Projeye Ekle
+          </Button>
+          <Button variant="ghost" size="sm" onClick={() => onDismiss(s.id)} disabled={applyBusy}>
+            Reddet
+          </Button>
+        </div>
+      )}
+    </div>
+  );
+}
+
+/* ---------------- Prompt sekmesi ---------------- */
+
+function PromptTab({ detail, busy, onGenerate }: { detail: ProjectDetailDto | null; busy: BusyState; onGenerate: (f: PromptFormat) => void }) {
+  const [format, setFormat] = useState<PromptFormat>("master");
+  const [copiedId, setCopiedId] = useState<string | null>(null);
+
+  if (!detail) return <EmptyState title="Proje seçilmedi" />;
+
+  const copy = async (id: string, content: string) => {
+    await navigator.clipboard.writeText(content);
+    setCopiedId(id);
+    setTimeout(() => setCopiedId(null), 2000);
+  };
+
+  const download = (name: string, content: string) => {
+    const blob = new Blob([content], { type: "text/markdown;charset=utf-8" });
+    const url = URL.createObjectURL(blob);
+    const a = document.createElement("a");
+    a.href = url;
+    a.download = name;
+    a.click();
+    URL.revokeObjectURL(url);
+  };
+
+  const slug = detail.project.title.toLocaleLowerCase("tr").replace(/[^a-z0-9ğüşıöç]+/gi, "-").replace(/^-+|-+$/g, "");
+
+  return (
+    <div className="space-y-3">
+      <div className="flex gap-2">
+        <Select className="flex-1" value={format} onChange={(e) => setFormat(e.target.value as PromptFormat)}>
+          <option value="master">Tek Parça Ana Prompt</option>
+          <option value="phased">Fazlı Uygulama Planı</option>
+          <option value="docs">Teknik Doküman Paketi (PRD + ARCH + TASKS)</option>
+        </Select>
+        <Button variant="primary" onClick={() => onGenerate(format)} busy={busy?.action === "prompt"} disabled={!detail.project.currentVersionNumber}>
+          Üret
+        </Button>
+      </div>
+      {detail.prompts.length === 0 && (
+        <EmptyState title="Henüz prompt üretilmedi" hint="Format seçip 'Üret' butonuna basın. Çıktı Cursor, Claude Code veya Copilot'a doğrudan verilebilir." />
+      )}
+      {detail.prompts.map((pr) => (
+        <div key={pr.id} className="rounded-lg border border-edge bg-panel2/40 p-3">
+          <div className="flex items-center gap-2">
+            <Badge tone="accent">{FORMAT_LABEL[pr.format]}</Badge>
+            <span className="text-[10px] text-muted">v{pr.versionNumber} · {formatDate(pr.createdAt)}</span>
+          </div>
+          <pre className="mt-2 max-h-80 overflow-auto whitespace-pre-wrap rounded bg-bg/70 p-2.5 text-[11px] leading-relaxed text-fg/90">{pr.contentMarkdown}</pre>
+          <div className="mt-2 flex gap-2">
+            <Button size="sm" onClick={() => copy(pr.id, pr.contentMarkdown)}>
+              {copiedId === pr.id ? <Check className="h-3 w-3 text-added" /> : <Copy className="h-3 w-3" />}
+              {copiedId === pr.id ? "Kopyalandı" : "Kopyala"}
+            </Button>
+            <Button size="sm" onClick={() => download(`${slug}-${pr.format}-v${pr.versionNumber}.md`, pr.contentMarkdown)}>
+              <Download className="h-3 w-3" /> .md İndir
+            </Button>
+          </div>
+        </div>
+      ))}
+    </div>
+  );
+}

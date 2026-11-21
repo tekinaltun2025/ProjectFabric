@@ -1,0 +1,100 @@
+import Database from "better-sqlite3";
+import { drizzle, type BetterSQLite3Database } from "drizzle-orm/better-sqlite3";
+import fs from "node:fs";
+import path from "node:path";
+import * as schema from "./schema";
+
+/**
+ * Sıfır kurulum: SQLite dosyası data/studio.db içinde otomatik oluşur.
+ * Tablolar IF NOT EXISTS ile oluşturulur; ayrıca `npm run db:init` çalıştırılabilir.
+ */
+
+const CREATE_SQL = `
+CREATE TABLE IF NOT EXISTS projects (
+  id TEXT PRIMARY KEY,
+  title TEXT NOT NULL,
+  description TEXT NOT NULL DEFAULT '',
+  created_at INTEGER NOT NULL,
+  updated_at INTEGER NOT NULL,
+  current_version_number INTEGER NOT NULL DEFAULT 0
+);
+CREATE TABLE IF NOT EXISTS project_versions (
+  id TEXT PRIMARY KEY,
+  project_id TEXT NOT NULL REFERENCES projects(id) ON DELETE CASCADE,
+  version_number INTEGER NOT NULL,
+  user_input TEXT NOT NULL,
+  structure_json TEXT NOT NULL,
+  diff_json TEXT NOT NULL,
+  change_summary TEXT NOT NULL DEFAULT '',
+  created_at INTEGER NOT NULL
+);
+CREATE UNIQUE INDEX IF NOT EXISTS uq_project_version ON project_versions(project_id, version_number);
+CREATE TABLE IF NOT EXISTS ai_analyses (
+  id TEXT PRIMARY KEY,
+  project_id TEXT NOT NULL REFERENCES projects(id) ON DELETE CASCADE,
+  version_id TEXT NOT NULL,
+  report_json TEXT NOT NULL,
+  readiness_score INTEGER NOT NULL,
+  created_at INTEGER NOT NULL
+);
+CREATE TABLE IF NOT EXISTS ai_suggestions (
+  id TEXT PRIMARY KEY,
+  project_id TEXT NOT NULL REFERENCES projects(id) ON DELETE CASCADE,
+  version_id TEXT NOT NULL,
+  category TEXT NOT NULL,
+  title TEXT NOT NULL,
+  description TEXT NOT NULL,
+  impact TEXT NOT NULL DEFAULT '',
+  status TEXT NOT NULL DEFAULT 'pending',
+  created_at INTEGER NOT NULL
+);
+CREATE TABLE IF NOT EXISTS generated_prompts (
+  id TEXT PRIMARY KEY,
+  project_id TEXT NOT NULL REFERENCES projects(id) ON DELETE CASCADE,
+  version_id TEXT NOT NULL,
+  format TEXT NOT NULL,
+  content_markdown TEXT NOT NULL,
+  created_at INTEGER NOT NULL
+);
+CREATE TABLE IF NOT EXISTS clarify_sessions (
+  id TEXT PRIMARY KEY,
+  project_id TEXT NOT NULL REFERENCES projects(id) ON DELETE CASCADE,
+  user_input TEXT NOT NULL,
+  status TEXT NOT NULL DEFAULT 'active',
+  rounds_json TEXT NOT NULL DEFAULT '[]',
+  created_at INTEGER NOT NULL,
+  updated_at INTEGER NOT NULL
+);
+CREATE TABLE IF NOT EXISTS app_settings (
+  id TEXT PRIMARY KEY DEFAULT 'default',
+  provider TEXT NOT NULL DEFAULT 'custom',
+  base_url TEXT NOT NULL DEFAULT 'http://localhost:1234/v1',
+  api_key TEXT NOT NULL DEFAULT '',
+  model_name TEXT NOT NULL DEFAULT '',
+  temperature REAL NOT NULL DEFAULT 0.3
+);
+`;
+
+export function createDb(filePath?: string) {
+  const dbPath = filePath ?? path.join(process.cwd(), "data", "studio.db");
+  fs.mkdirSync(path.dirname(dbPath), { recursive: true });
+  const sqlite = new Database(dbPath);
+  sqlite.pragma("journal_mode = WAL");
+  sqlite.pragma("foreign_keys = ON");
+  sqlite.exec(CREATE_SQL);
+  return drizzle(sqlite, { schema });
+}
+
+export type Db = BetterSQLite3Database<typeof schema>;
+
+// Next.js dev HMR sırasında tek bağlantı kalması için global önbellek.
+const globalForDb = globalThis as unknown as { __studioDb?: Db };
+
+export function getDb(): Db {
+  if (!globalForDb.__studioDb) {
+    globalForDb.__studioDb = createDb();
+  }
+  return globalForDb.__studioDb;
+}
+
+export { schema };

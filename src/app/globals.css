@@ -1,0 +1,78 @@
+@import "tailwindcss";
+
+@theme {
+  --color-bg: #0b0e14;
+  --color-panel: #10141d;
+  --color-panel2: #171c29;
+  --color-edge: #232a3b;
+  --color-fg: #e7eaf2;
+  --color-muted: #8b93a7;
+  --color-accent: #6366f1;
+  --color-accent2: #818cf8;
+  --color-added: #22c55e;
+  --color-modified: #f59e0b;
+  --color-removed: #ef4444;
+}
+
+html {
+  color-scheme: dark;
+}
+
+body {
+  background: var(--color-bg);
+  color: var(--color-fg);
+}
+
+* {
+  scrollbar-width: thin;
+  scrollbar-color: #2b3348 transparent;
+}
+*::-webkit-scrollbar {
+  width: 8px;
+  height: 8px;
+}
+*::-webkit-scrollbar-thumb {
+  background: #2b3348;
+  border-radius: 4px;
+}
+
+/* React Flow koyu tema uyumu */
+.react-flow__attribution {
+  background: transparent !important;
+  color: #4b5265 !important;
+}
+.react-flow__controls button {
+  background: #171c29 !important;
+  border-bottom: 1px solid #232a3b !important;
+  color: #e7eaf2 !important;
+  fill: #e7eaf2 !important;
+}
+.react-flow__controls button:hover {
+  background: #232a3b !important;
+}
+.react-flow__minimap {
+  background: #10141d !important;
+  border: 1px solid #232a3b;
+  border-radius: 8px;
+}
+.react-flow__edge-text {
+  fill: #8b93a7 !important;
+  font-size: 10px;
+}
+.react-flow__edge-textbg {
+  fill: #0b0e14 !important;
+}
+
+@keyframes fade-in-up {
+  from {
+    opacity: 0;
+    transform: translateY(6px);
+  }
+  to {
+    opacity: 1;
+    transform: translateY(0);
+  }
+}
+.animate-fade-in-up {
+  animation: fade-in-up 0.18s ease-out;
+}

@@ -1,0 +1,17 @@
+import { ok, handlerError } from "@/lib/api-utils";
+import { analyzeProject } from "@/lib/projects";
+
+export const runtime = "nodejs";
+export const dynamic = "force-dynamic";
+export const maxDuration = 600;
+
+type Ctx = { params: Promise<{ id: string }> };
+
+export async function POST(_req: Request, ctx: Ctx) {
+  try {
+    const { id } = await ctx.params;
+    return ok({ analysis: await analyzeProject(id) }, 201);
+  } catch (err) {
+    return handlerError(err);
+  }
+}
