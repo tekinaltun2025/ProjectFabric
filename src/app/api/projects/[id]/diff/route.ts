@@ -1,5 +1,6 @@
 import { ok, fail, handlerError } from "@/lib/api-utils";
 import { getProjectRow, getVersions } from "@/lib/projects";
+import { getCurrentUserId } from "@/lib/auth-user";
 import { computeProjectDiff } from "@/lib/diff";
 
 export const runtime = "nodejs";
@@ -11,7 +12,8 @@ type Ctx = { params: Promise<{ id: string }> };
 export async function GET(req: Request, ctx: Ctx) {
   try {
     const { id } = await ctx.params;
-    getProjectRow(id);
+    const userId = await getCurrentUserId();
+    getProjectRow(id, userId);
     const url = new URL(req.url);
     const from = Number(url.searchParams.get("from"));
     const to = Number(url.searchParams.get("to"));

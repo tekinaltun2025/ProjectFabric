@@ -1,32 +1,52 @@
-import type { Settings } from "../types";
+import type { Provider } from "../types";
 
-/** Sağlayıcı ön ayarları — istemci ve sunucuda ortak kullanılır (undici içermez). */
-export const PROVIDER_PRESETS: Record<
-  Settings["provider"],
-  { label: string; baseUrl: string; defaultModel: string; needsKey: boolean }
-> = {
+export interface ProviderPreset {
+  label: string;
+  baseUrl: string;
+  defaultModel: string;
+  needsKey: boolean;
+  models: string[];
+  note?: string;
+}
+
+/**
+ * Bilinen sağlayıcı ön ayarları. Ayarlar ekranında sağlayıcı seçilince
+ * Base URL ve model otomatik dolar; kullanıcı yalnızca API anahtarını girer.
+ * Varsayılan: ücretsiz katmanlı Google Gemini.
+ */
+export const PROVIDER_PRESETS: Record<Provider, ProviderPreset> = {
   openai: {
     label: "OpenAI",
     baseUrl: "https://api.openai.com/v1",
-    defaultModel: "gpt-4o",
+    defaultModel: "gpt-4o-mini",
     needsKey: true,
+    models: ["gpt-4o-mini", "gpt-4o", "gpt-4.1", "gpt-4.1-mini", "o4-mini", "o3"],
   },
   gemini: {
-    label: "Google Gemini",
+    label: "Google Gemini · ücretsiz katman",
     baseUrl: "https://generativelanguage.googleapis.com/v1beta/openai",
-    defaultModel: "gemini-2.5-pro",
+    defaultModel: "gemini-2.5-flash",
     needsKey: true,
+    models: ["gemini-2.5-flash", "gemini-2.5-flash-lite", "gemini-2.5-pro", "gemini-2.0-flash"],
+    note: "Ücretsiz anahtar: aistudio.google.com/apikey — Flash modelleri ücretsiz katmanda kullanılabilir.",
   },
   anthropic: {
-    label: "Anthropic",
+    label: "Anthropic Claude",
     baseUrl: "https://api.anthropic.com/v1",
     defaultModel: "claude-sonnet-4-5",
     needsKey: true,
+    models: ["claude-sonnet-4-5", "claude-opus-4-1", "claude-3-5-haiku-latest"],
+    note: "OpenAI uyumlu uç nokta; Anthropic API anahtarı gerektirir.",
   },
   custom: {
-    label: "Özel / Yerel Sunucu (OpenAI Uyumlu)",
+    label: "Özel / Yerel (LM Studio, Ollama, llama.cpp…)",
     baseUrl: "http://localhost:1234/v1",
     defaultModel: "",
     needsKey: false,
+    models: [],
+    note: "OpenAI uyumlu herhangi bir uç nokta. Yerel sunucular için anahtar gerekmez.",
   },
 };
+
+/** Yeni kullanıcılar / ayarsız kurulumlar için varsayılan sağlayıcı. */
+export const DEFAULT_PROVIDER: Provider = "gemini";

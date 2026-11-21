@@ -1,16 +1,17 @@
 import { eq } from "drizzle-orm";
 import { getDb, schema } from "./db";
 import { settingsSchema, type Settings } from "./types";
-import { PROVIDER_PRESETS } from "./llm/providers";
+import { PROVIDER_PRESETS, DEFAULT_PROVIDER } from "./llm/providers";
+import { GUEST_USER_ID } from "./users";
 
 /**
  * Ayarlar servisi. API anahtarı yalnızca sunucu tarafında saklanır;
  * istemciye asla gerçek anahtar dönmez (yalnızca maskeli gösterim).
  */
 
-export function getSettings(): Settings {
+export function getSettings(userId: string = GUEST_USER_ID): Settings {
   const db = getDb();
-  const row = db.select().from(schema.appSettings).where(eq(schema.appSettings.id, "default")).get();
+  const row = db.select().from(schema.appSettings).where(eq(schema.appSettings.id, userId)).get();
   if (row) {
     return {
       provider: row.provider as Settings["provider"],
@@ -20,9 +21,9 @@ export function getSettings(): Settings {
       temperature: row.temperature,
     };
   }
-  // İlk çalıştırma: .env varsayılanları (yoksa yerel LM Studio ön ayarı).
-  const provider = (process.env.LLM_PROVIDER as Settings["provider"]) || "custom";
-  const preset = PROVIDER_PRESETS[provider] ?? PROVIDER_PRESETS.custom;
+  // İlk çalıştırma: .env varsayılanları (yoksa ücretsiz Gemini ön ayarı).
+  const provider = (process.env.LLM_PROVIDER as Settings["provider"]) || DEFAULT_PROVIDER;
+  const preset = PROVIDER_PRESETS[provider] ?? PROVIDER_PRESETS[DEFAULT_PROVIDER];
   return settingsSchema.parse({
     provider,
     baseUrl: process.env.LLM_BASE_URL || preset.baseUrl,
@@ -32,17 +33,17 @@ export function getSettings(): Settings {
   });
 }
 
-export function saveSettings(input: Settings): Settings {
+export function saveSettings(userId: string, input: Settings): Settings {
   const parsed = settingsSchema.parse(input);
   const db = getDb();
-  const existing = db.select().from(schema.appSettings).where(eq(schema.appSettings.id, "default")).get();
+  const existing = db.select().from(schema.appSettings).where(eq(schema.appSettings.id, userId)).get();
   // apiKey boş gönderilirse mevcut anahtar korunur (istemci gerçek anahtarı bilmez).
   const apiKey = parsed.apiKey === "" && existing ? existing.apiKey : parsed.apiKey;
   const values = { ...parsed, apiKey };
   if (existing) {
-    db.update(schema.appSettings).set(values).where(eq(schema.appSettings.id, "default")).run();
+    db.update(schema.appSettings).set(values).where(eq(schema.appSettings.id, userId)).run();
   } else {
-    db.insert(schema.appSettings).values({ id: "default", ...values }).run();
+    db.insert(schema.appSettings).values({ id: userId, ...values }).run();
   }
   return { ...values };
 }

@@ -10,8 +10,17 @@ import * as schema from "./schema";
  */
 
 const CREATE_SQL = `
+CREATE TABLE IF NOT EXISTS users (
+  id TEXT PRIMARY KEY,
+  email TEXT,
+  name TEXT,
+  image TEXT,
+  created_at INTEGER NOT NULL
+);
+
 CREATE TABLE IF NOT EXISTS projects (
   id TEXT PRIMARY KEY,
+  user_id TEXT NOT NULL DEFAULT 'local',
   title TEXT NOT NULL,
   description TEXT NOT NULL DEFAULT '',
   created_at INTEGER NOT NULL,
@@ -66,11 +75,11 @@ CREATE TABLE IF NOT EXISTS clarify_sessions (
   updated_at INTEGER NOT NULL
 );
 CREATE TABLE IF NOT EXISTS app_settings (
-  id TEXT PRIMARY KEY DEFAULT 'default',
-  provider TEXT NOT NULL DEFAULT 'custom',
-  base_url TEXT NOT NULL DEFAULT 'http://localhost:1234/v1',
+  id TEXT PRIMARY KEY DEFAULT 'local',
+  provider TEXT NOT NULL DEFAULT 'gemini',
+  base_url TEXT NOT NULL DEFAULT 'https://generativelanguage.googleapis.com/v1beta/openai',
   api_key TEXT NOT NULL DEFAULT '',
-  model_name TEXT NOT NULL DEFAULT '',
+  model_name TEXT NOT NULL DEFAULT 'gemini-2.5-flash',
   temperature REAL NOT NULL DEFAULT 0.3
 );
 `;
@@ -82,6 +91,20 @@ export function createDb(filePath?: string) {
   sqlite.pragma("journal_mode = WAL");
   sqlite.pragma("foreign_keys = ON");
   sqlite.exec(CREATE_SQL);
+
+  // --- Migration: mevcut kurulumları kullanıcı kapsamlı şemaya taşı ---
+  // Eski projects tablosunda user_id yoksa ekle (mevcut projeler misafire bağlanır).
+  const cols = sqlite.pragma("table_info(projects)") as { name: string }[];
+  if (!cols.some((c) => c.name === "user_id")) {
+    sqlite.exec("ALTER TABLE projects ADD COLUMN user_id TEXT NOT NULL DEFAULT 'local'");
+  }
+  // Misafir ayarlarını eski 'default' satırından 'local'e taşı (mevcut yapılandırma korunur).
+  sqlite.exec(
+    "INSERT INTO app_settings (id, provider, base_url, api_key, model_name, temperature) " +
+      "SELECT 'local', provider, base_url, api_key, model_name, temperature FROM app_settings " +
+      "WHERE id = 'default' AND NOT EXISTS (SELECT 1 FROM app_settings WHERE id = 'local')"
+  );
+
   return drizzle(sqlite, { schema });
 }
 

@@ -1,8 +1,18 @@
 import { sqliteTable, text, integer, real, uniqueIndex } from "drizzle-orm/sqlite-core";
 
+/** User — Google ile giriş yapan kullanıcılar (misafir = "local") */
+export const users = sqliteTable("users", {
+  id: text("id").primaryKey(),
+  email: text("email"),
+  name: text("name"),
+  image: text("image"),
+  createdAt: integer("created_at").notNull(),
+});
+
 /** Project */
 export const projects = sqliteTable("projects", {
   id: text("id").primaryKey(),
+  userId: text("user_id").notNull().default("local"),
   title: text("title").notNull(),
   description: text("description").notNull().default(""),
   createdAt: integer("created_at").notNull(),
@@ -70,12 +80,12 @@ export const clarifySessions = sqliteTable("clarify_sessions", {
   updatedAt: integer("updated_at").notNull(),
 });
 
-/** AppSetting — tek satırlık LLM yapılandırması (apiKey yalnızca sunucuda) */
+/** AppSetting — kullanıcı başına LLM yapılandırması (id = userId; apiKey yalnızca sunucuda) */
 export const appSettings = sqliteTable("app_settings", {
-  id: text("id").primaryKey().default("default"),
-  provider: text("provider").notNull().default("custom"),
-  baseUrl: text("base_url").notNull().default("http://localhost:1234/v1"),
+  id: text("id").primaryKey().default("local"),
+  provider: text("provider").notNull().default("gemini"),
+  baseUrl: text("base_url").notNull().default("https://generativelanguage.googleapis.com/v1beta/openai"),
   apiKey: text("api_key").notNull().default(""),
-  modelName: text("model_name").notNull().default(""),
+  modelName: text("model_name").notNull().default("gemini-2.5-flash"),
   temperature: real("temperature").notNull().default(0.3),
 });

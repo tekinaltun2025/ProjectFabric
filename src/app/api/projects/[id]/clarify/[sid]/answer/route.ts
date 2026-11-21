@@ -1,6 +1,7 @@
 import { z } from "zod";
 import { ok, fail, handlerError, readJson } from "@/lib/api-utils";
 import { answerClarify } from "@/lib/clarify";
+import { getCurrentUserId } from "@/lib/auth-user";
 
 export const runtime = "nodejs";
 export const dynamic = "force-dynamic";
@@ -15,8 +16,9 @@ const bodySchema = z.object({
 export async function POST(req: Request, ctx: Ctx) {
   try {
     const { id, sid } = await ctx.params;
+    const userId = await getCurrentUserId();
     const body = bodySchema.parse(await readJson(req));
-    const session = await answerClarify(id, sid, body.answers);
+    const session = await answerClarify(id, sid, body.answers, userId);
     return ok({ session });
   } catch (err) {
     if (err instanceof z.ZodError) return fail(err.issues[0]?.message ?? "Geçersiz istek.");

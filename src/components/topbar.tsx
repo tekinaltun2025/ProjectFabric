@@ -4,6 +4,7 @@ import { Network, ListTree, ScanSearch, Lightbulb, FileCode2, Settings } from "l
 import clsx from "clsx";
 import type { ProjectDto, VersionDto } from "@/lib/dto";
 import { Button, Select } from "./ui";
+import UserMenu from "./user-menu";
 
 interface Props {
   project: ProjectDto | null;
@@ -83,10 +84,12 @@ export default function TopBar(p: Props) {
         <button
           className="ml-1 rounded-md p-2 text-muted hover:bg-panel2 hover:text-fg cursor-pointer"
           onClick={p.onOpenSettings}
-          title="Yapay Zeka Model Ayarları"
+          title="Yapay Zeka / LLM Ayarları"
         >
           <Settings className="h-4 w-4" />
         </button>
+        <div className="ml-1 h-6 w-px bg-edge" />
+        <UserMenu />
       </div>
     </header>
   );

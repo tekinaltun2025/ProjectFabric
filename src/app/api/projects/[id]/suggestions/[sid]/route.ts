@@ -1,6 +1,7 @@
 import { z } from "zod";
 import { ok, fail, handlerError, readJson } from "@/lib/api-utils";
 import { applySuggestion, setSuggestionStatus } from "@/lib/projects";
+import { getCurrentUserId } from "@/lib/auth-user";
 
 export const runtime = "nodejs";
 export const dynamic = "force-dynamic";
@@ -12,7 +13,8 @@ type Ctx = { params: Promise<{ id: string; sid: string }> };
 export async function POST(_req: Request, ctx: Ctx) {
   try {
     const { id, sid } = await ctx.params;
-    const version = await applySuggestion(id, sid);
+    const userId = await getCurrentUserId();
+    const version = await applySuggestion(id, sid, userId);
     return ok({ version }, 201);
   } catch (err) {
     return handlerError(err);
@@ -25,8 +27,9 @@ const patchSchema = z.object({ status: z.enum(["dismissed", "pending"]) });
 export async function PATCH(req: Request, ctx: Ctx) {
   try {
     const { id, sid } = await ctx.params;
+    const userId = await getCurrentUserId();
     const body = patchSchema.parse(await readJson(req));
-    setSuggestionStatus(id, sid, body.status);
+    setSuggestionStatus(id, sid, body.status, userId);
     return ok({ updated: true });
   } catch (err) {
     if (err instanceof z.ZodError) return fail("status: dismissed | pending olmalı.");

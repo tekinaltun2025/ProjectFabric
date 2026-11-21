@@ -1,5 +1,6 @@
 import { ok, handlerError } from "@/lib/api-utils";
 import { analyzeProject } from "@/lib/projects";
+import { getCurrentUserId } from "@/lib/auth-user";
 
 export const runtime = "nodejs";
 export const dynamic = "force-dynamic";
@@ -10,7 +11,8 @@ type Ctx = { params: Promise<{ id: string }> };
 export async function POST(_req: Request, ctx: Ctx) {
   try {
     const { id } = await ctx.params;
-    return ok({ analysis: await analyzeProject(id) }, 201);
+    const userId = await getCurrentUserId();
+    return ok({ analysis: await analyzeProject(id, userId) }, 201);
   } catch (err) {
     return handlerError(err);
   }

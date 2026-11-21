@@ -1,5 +1,6 @@
 import { ok, handlerError, readJson } from "@/lib/api-utils";
 import { getSettings } from "@/lib/settings";
+import { getCurrentUserId } from "@/lib/auth-user";
 import { testConnection } from "@/lib/llm/client";
 import { settingsSchema } from "@/lib/types";
 
@@ -12,7 +13,8 @@ export const dynamic = "force-dynamic";
  */
 export async function POST(req: Request) {
   try {
-    const current = getSettings();
+    const userId = await getCurrentUserId();
+    const current = getSettings(userId);
     let cfg = current;
     try {
       const body = await readJson<unknown>(req);

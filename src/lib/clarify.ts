@@ -2,6 +2,7 @@ import { eq } from "drizzle-orm";
 import { getDb, schema } from "./db";
 import { clarifyResponseSchema, emptyStructure, type Structure } from "./types";
 import { getSettings } from "./settings";
+import { GUEST_USER_ID } from "./users";
 import { LlmError } from "./llm/client";
 import { chatJson } from "./llm/json";
 import { buildClarifyMessages, clarifyTranscript } from "./llm/prompts";
@@ -27,28 +28,28 @@ import type { ClarifySessionDto, VersionDto } from "./dto";
 const MAX_ROUNDS = 3; // sonsuz soru döngüsünü engelle
 const CLARIFY_OPTS = { maxTokens: 6000, timeoutMs: 600_000 };
 
-function requireModel() {
-  const cfg = getSettings();
+function requireModel(userId: string = GUEST_USER_ID) {
+  const cfg = getSettings(userId);
   if (!cfg.modelName) {
     throw new LlmError("Model adı tanımlı değil. Ayarlar'dan bir model seçin (Ayarlar ikonu).");
   }
   return cfg;
 }
 
-function prevStructure(projectId: string): Structure {
+function prevStructure(projectId: string, userId: string = GUEST_USER_ID): Structure {
   const latest = getLatestVersion(projectId);
-  return latest ? (JSON.parse(latest.structureJson) as Structure) : emptyStructure(getProjectRow(projectId).title);
+  return latest ? (JSON.parse(latest.structureJson) as Structure) : emptyStructure(getProjectRow(projectId, userId).title);
 }
 
-export async function startClarify(projectId: string, userInput: string): Promise<ClarifySessionDto> {
+export async function startClarify(projectId: string, userInput: string, userId: string = GUEST_USER_ID): Promise<ClarifySessionDto> {
   const db = getDb();
-  const p = getProjectRow(projectId);
+  const p = getProjectRow(projectId, userId);
   const input = userInput.trim();
   if (!input) throw new LlmError("Ekleme metni boş olamaz.");
   if (getActiveClarify(projectId)) {
     throw new LlmError("Bu projede devam eden bir netleştirme oturumu var. Önce 'Ekleme Tamam' ile bitirin veya 'Vazgeç'in.");
   }
-  const cfg = requireModel();
+  const cfg = requireModel(userId);
   const t = now();
   const row = {
     id: newId(),
@@ -63,7 +64,7 @@ export async function startClarify(projectId: string, userInput: string): Promis
 
   const resp = await chatJson(
     cfg,
-    buildClarifyMessages(p.title, prevStructure(projectId), input, []),
+    buildClarifyMessages(p.title, prevStructure(projectId, userId), input, []),
     clarifyResponseSchema,
     CLARIFY_OPTS
   );
@@ -80,10 +81,11 @@ export async function startClarify(projectId: string, userInput: string): Promis
 export async function answerClarify(
   projectId: string,
   sid: string,
-  answers: { questionId: string; answer: string }[]
+  answers: { questionId: string; answer: string }[],
+  userId: string = GUEST_USER_ID
 ): Promise<ClarifySessionDto> {
   const db = getDb();
-  const p = getProjectRow(projectId);
+  const p = getProjectRow(projectId, userId);
   const r = getClarifyRow(projectId, sid);
   if (!r) throw new LlmError("Netleştirme oturumu bulunamadı.", 404);
   if (r.status !== "active") throw new LlmError("Bu oturum aktif değil.");
@@ -99,10 +101,10 @@ export async function answerClarify(
 
   let updated = rounds;
   if (rounds.length < MAX_ROUNDS) {
-    const cfg = requireModel();
+    const cfg = requireModel(userId);
     const resp = await chatJson(
       cfg,
-      buildClarifyMessages(p.title, prevStructure(projectId), r.userInput, rounds),
+      buildClarifyMessages(p.title, prevStructure(projectId, userId), r.userInput, rounds),
       clarifyResponseSchema,
       CLARIFY_OPTS
     );
@@ -121,10 +123,11 @@ export async function answerClarify(
 /** "Ekleme Tamam": son hali kabul et -> yeni versiyon. */
 export async function commitClarify(
   projectId: string,
-  sid: string
+  sid: string,
+  userId: string = GUEST_USER_ID
 ): Promise<{ version: VersionDto; session: ClarifySessionDto }> {
   const db = getDb();
-  getProjectRow(projectId);
+  getProjectRow(projectId, userId);
   const r = getClarifyRow(projectId, sid);
   if (!r) throw new LlmError("Netleştirme oturumu bulunamadı.", 404);
   if (r.status !== "active") throw new LlmError("Bu oturum aktif değil.");
@@ -135,7 +138,7 @@ export async function commitClarify(
     ? `${r.userInput}\n\n--- Netleştirme Soruları ve Yanıtları ---\n${transcript}`
     : r.userInput;
 
-  const version = await iterateProject(projectId, enriched);
+  const version = await iterateProject(projectId, enriched, userId);
   const updatedAt = now();
   db.update(schema.clarifySessions)
     .set({ status: "completed", updatedAt })
@@ -144,8 +147,9 @@ export async function commitClarify(
   return { version, session: rowToDto({ ...r, status: "completed", updatedAt }) };
 }
 
-export function cancelClarify(projectId: string, sid: string): void {
+export function cancelClarify(projectId: string, sid: string, userId: string = GUEST_USER_ID): void {
   const db = getDb();
+  getProjectRow(projectId, userId);
   const r = getClarifyRow(projectId, sid);
   if (!r) throw new LlmError("Netleştirme oturumu bulunamadı.", 404);
   db.update(schema.clarifySessions)

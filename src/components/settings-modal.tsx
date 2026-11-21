@@ -1,6 +1,7 @@
 "use client";
 
 import { useEffect, useState } from "react";
+import clsx from "clsx";
 import { CheckCircle2, XCircle, PlugZap } from "lucide-react";
 import type { SettingsDto } from "@/lib/dto";
 import type { Provider, Settings } from "@/lib/types";
@@ -9,7 +10,7 @@ import { clientApi } from "@/lib/client-api";
 import { Button, Field, Input, Modal, Select, Spinner } from "./ui";
 
 export default function SettingsModal({ open, onOpenChange }: { open: boolean; onOpenChange: (v: boolean) => void }) {
-  const [form, setForm] = useState<Settings>({ provider: "custom", baseUrl: "http://localhost:1234/v1", apiKey: "", modelName: "", temperature: 0.3 });
+  const [form, setForm] = useState<Settings>({ provider: "gemini", baseUrl: PROVIDER_PRESETS.gemini.baseUrl, apiKey: "", modelName: PROVIDER_PRESETS.gemini.defaultModel, temperature: 0.3 });
   const [saved, setSaved] = useState<SettingsDto | null>(null);
   const [loading, setLoading] = useState(false);
   const [saving, setSaving] = useState(false);
@@ -81,15 +82,44 @@ export default function SettingsModal({ open, onOpenChange }: { open: boolean; o
               ))}
             </Select>
           </Field>
-          <Field label="Base URL" hint="Yerel sunucular için örn. http://localhost:11434/v1 (Ollama) veya http://localhost:8080/v1 (llama.cpp)">
+          {PROVIDER_PRESETS[form.provider].note && (
+            <p className="rounded-md border border-accent/30 bg-accent/10 p-2 text-[11px] leading-relaxed text-accent2">
+              {PROVIDER_PRESETS[form.provider].note}
+            </p>
+          )}
+          {PROVIDER_PRESETS[form.provider].models.length > 0 && (
+            <div className="flex flex-wrap gap-1.5">
+              {PROVIDER_PRESETS[form.provider].models.map((m) => (
+                <button
+                  key={m}
+                  type="button"
+                  onClick={() => setForm((f) => ({ ...f, modelName: m }))}
+                  className={clsx(
+                    "rounded-full border px-2.5 py-0.5 text-[11px] cursor-pointer transition-colors",
+                    form.modelName === m
+                      ? "border-accent bg-accent/20 text-accent2"
+                      : "border-edge bg-panel2 text-muted hover:text-fg"
+                  )}
+                >
+                  {m}
+                </button>
+              ))}
+            </div>
+          )}
+          <Field label="Base URL" hint="Sağlayıcı seçilince otomatik dolar. Yerel: http://localhost:11434/v1 (Ollama), http://localhost:8080/v1 (llama.cpp)">
             <Input value={form.baseUrl} onChange={(e) => setForm((f) => ({ ...f, baseUrl: e.target.value }))} placeholder="https://api.openai.com/v1" />
           </Field>
           <Field label="API Anahtarı" hint={saved?.hasApiKey ? `Kayıtlı anahtar: ${saved.apiKeyMasked} — boş bırakırsanız korunur.` : "Yerel modeller için opsiyonel."}>
             <Input type="password" value={form.apiKey} onChange={(e) => setForm((f) => ({ ...f, apiKey: e.target.value }))} placeholder={saved?.hasApiKey ? "(değiştirmek için yazın)" : "sk-… (opsiyonel)"} autoComplete="off" />
           </Field>
           <div className="grid grid-cols-2 gap-3">
-            <Field label="Model Adı">
-              <Input value={form.modelName} onChange={(e) => setForm((f) => ({ ...f, modelName: e.target.value }))} placeholder="gpt-4o / gemini-2.5-pro / yerel model" />
+            <Field label="Model Adı" hint="Yukarıdaki listeden seçin veya özel model adı yazın.">
+              <Input list="llm-model-options" value={form.modelName} onChange={(e) => setForm((f) => ({ ...f, modelName: e.target.value }))} placeholder="gemini-2.5-flash / gpt-4o / claude-sonnet-4-5" />
+              <datalist id="llm-model-options">
+                {PROVIDER_PRESETS[form.provider].models.map((m) => (
+                  <option key={m} value={m} />
+                ))}
+              </datalist>
             </Field>
             <Field label="Temperature (0–2)">
               <Input type="number" min={0} max={2} step={0.1} value={form.temperature} onChange={(e) => setForm((f) => ({ ...f, temperature: Number(e.target.value) }))} />

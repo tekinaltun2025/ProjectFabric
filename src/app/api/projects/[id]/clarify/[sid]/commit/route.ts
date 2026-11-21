@@ -1,5 +1,6 @@
 import { ok, handlerError } from "@/lib/api-utils";
 import { commitClarify } from "@/lib/clarify";
+import { getCurrentUserId } from "@/lib/auth-user";
 
 export const runtime = "nodejs";
 export const dynamic = "force-dynamic";
@@ -10,7 +11,8 @@ type Ctx = { params: Promise<{ id: string; sid: string }> };
 export async function POST(_req: Request, ctx: Ctx) {
   try {
     const { id, sid } = await ctx.params;
-    const result = await commitClarify(id, sid);
+    const userId = await getCurrentUserId();
+    const result = await commitClarify(id, sid, userId);
     return ok(result, 201);
   } catch (err) {
     return handlerError(err);

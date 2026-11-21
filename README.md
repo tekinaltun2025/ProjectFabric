@@ -37,12 +37,14 @@ An AI-powered studio where you grow your ideas piece by piece over time and inst
 - **Analyze:** Strengths, gaps, contradictions, risks + a maturity score out of 100 (Scope / Architectural Clarity / Feasibility).
 - **Suggest:** Category-based suggestions (feature / architecture / UX / quick win); **one-click "Add to Project"** turns a suggestion into a new iteration.
 - **Generate Prompt:** Master Prompt, Phased Implementation Plan, or a PRD + ARCHITECTURE + TASKS bundle; Copy / Download .md.
-- **Provider-agnostic LLM:** OpenAI, Gemini, Anthropic (OpenAI-compatible endpoints) + custom Base URL (Ollama, llama.cpp, LM Studio). API keys are stored server-side only.
+- **Free Gemini by default:** New workspaces start on Google Gemini's free tier (`gemini-2.5-flash` via the OpenAI-compatible endpoint). Grab a free key at [aistudio.google.com/apikey](https://aistudio.google.com/apikey).
+- **Provider presets + model picker:** Settings auto-fills Base URL and offers one-click model chips for OpenAI, Gemini, Anthropic + custom Base URL (Ollama, llama.cpp, LM Studio). API keys are stored server-side only and never sent to the client.
+- **Google Sign-In & per-user cloud save:** Sign in with Google (Auth.js / NextAuth v5); projects and settings are scoped to your account (`userId`). Without Google credentials the app runs in guest mode (`userId="local"`) — fully backward-compatible.
 - **Zod validation + repair:** If malformed JSON arrives, the error is fed back to the model and retried up to 2 times; the structure is then normalized (root node, dangling-edge cleanup).
 
 ### Tech Stack
 
-Next.js 15 (App Router) · React 19 · TypeScript · Tailwind CSS 4 · Radix UI · React Flow (`@xyflow/react`) + Dagre · SQLite (`better-sqlite3`) + Drizzle ORM · Zod
+Next.js 15 (App Router) · React 19 · TypeScript · Tailwind CSS 4 · Radix UI · React Flow (`@xyflow/react`) + Dagre · SQLite (`better-sqlite3`) + Drizzle ORM · Auth.js (NextAuth v5) · Zod
 
 ### Setup & Run
 
@@ -61,12 +63,23 @@ The database is zero-setup: `data/studio.db` is created automatically, no migrat
 ### Connecting a Model
 
 1. Open **Settings** (top right).
-2. Pick a provider:
+2. Pick a provider — **Base URL auto-fills** and known models appear as one-click chips:
+   - **Google Gemini (free tier, default):** paste a free key from [aistudio.google.com/apikey](https://aistudio.google.com/apikey); pick `gemini-2.5-flash` / `flash-lite` / `pro`.
+   - **OpenAI / Anthropic:** your own API key + model chip.
    - **Custom / Local Server:** Base URL `http://localhost:1234/v1` (LM Studio), `http://localhost:11434/v1` (Ollama), `http://localhost:8080/v1` (llama.cpp). API key can be left empty.
-   - **OpenAI / Gemini / Anthropic:** your own API key.
-3. Enter the model name → **Test Connection** → **Save**.
+3. Pick or type the model name → **Test Connection** → **Save**. Settings are saved per user.
 
-Alternative: environment variables (`.env.example` → `.env.local`): `LLM_PROVIDER`, `LLM_BASE_URL`, `LLM_API_KEY`, `LLM_MODEL`, `LLM_TEMPERATURE`. DB settings override env.
+Alternative: environment variables (`.env.example` → `.env.local`): `LLM_PROVIDER`, `LLM_BASE_URL`, `LLM_API_KEY`, `LLM_MODEL_NAME`, `LLM_TEMPERATURE`. DB settings override env.
+
+### Google Sign-In (optional)
+
+Projects and settings can be saved to your Google account. Configure OAuth once:
+
+1. Google Cloud Console → **OAuth 2.0 Client ID** (Web application).
+2. Authorized redirect URI: `http://localhost:3000/api/auth/callback/google`.
+3. Put `GOOGLE_CLIENT_ID`, `GOOGLE_CLIENT_SECRET` and an `AUTH_SECRET` (`openssl rand -base64 32`) in `.env.local`, then restart.
+
+The **Google ile Giriş** button activates automatically. Without these values the app stays in guest mode (`userId="local"`) and all existing local data is preserved.
 
 > Note: With reasoning models, connection tests and iterations may take longer; the server-side timeout is 15 minutes.
 
@@ -94,15 +107,18 @@ npm run test:diff   # deterministic diff engine unit tests (no LLM required)
 | POST | `/api/projects/[id]/generate-prompt` | `{format:"master"\|"phased"\|"docs"}` |
 | GET | `/api/projects/[id]/diff?from=1&to=3` | Deterministic diff between two versions |
 | GET | `/api/projects/[id]/versions` | Version list |
-| GET/PUT | `/api/settings` | Settings (API key returned masked) |
+| GET/PUT | `/api/settings` | Settings (per-user; API key returned masked) |
 | POST | `/api/settings/test` | Connection test |
+| GET/POST | `/api/auth/[...nextauth]` | Auth.js (NextAuth v5) Google sign-in / callback / session |
+| GET | `/api/auth/config` | `{ googleConfigured }` — whether Google OAuth is set up |
 
 ### Architecture Notes
 
 ```
 src/
-├── app/                  # Next.js App Router + API route handlers
-├── components/           # Studio shell: sidebar, topbar, flow-map, structure-view, right-panel, settings
+├── auth.ts               # Auth.js (NextAuth v5) config — Google provider, JWT session
+├── app/                  # Next.js App Router + API route handlers (incl. /api/auth/*)
+├── components/           # Studio shell: sidebar, topbar, flow-map, structure-view, right-panel, settings, user-menu
 └── lib/
     ├── types.ts          # Zod structureJson / diff / analysis / suggestion schemas
     ├── diff.ts           # computeProjectDiff — deterministic, ID-based
@@ -111,7 +127,9 @@ src/
     ├── projects.ts       # Business logic: iterate/analyze/suggest/prompt/apply
     ├── clarify.ts        # Clarify orchestration: start/answer/commit/cancel
     ├── clarify-store.ts  # Clarify session persistence (rounds as JSON, active session)
-    └── settings.ts       # Server-side settings management (key never leaks to client)
+    ├── users.ts          # User upsert/get (Google sub → userId; guest = "local")
+    ├── auth-user.ts      # getCurrentUserId() — session userId or guest fallback
+    └── settings.ts       # Per-user server-side settings (key never leaks to client)
 ```
 
 - **ID-preservation rule:** The system prompt tells the LLM to keep existing IDs verbatim and assign new IDs only to new items; `normalizeStructure` repairs dangling edges / a missing root, and the diff is always computed in code.
@@ -136,12 +154,14 @@ Fikirlerinizi zaman içinde parça parça büyütebildiğiniz, her eklemede proj
 - **Analiz Et:** Güçlü yönler, eksikler, çelişkiler, riskler + 100 üzerinden olgunluk skoru (Kapsam / Mimari Netlik / Uygulanabilirlik).
 - **Öner:** Kategori bazlı öneriler (özellik / mimari / UX / hızlı kazanım); **tek tıkla "Projeye Ekle"** öneriyi yeni iterasyona çevirir.
 - **Prompt Çıkar:** Master Prompt, Fazlı Uygulama Planı veya PRD + ARCHITECTURE + TASKS paketi; Kopyala / .md İndir.
-- **Sağlayıcıdan bağımsız LLM:** OpenAI, Gemini, Anthropic (OpenAI-uyumlu uçlar) + özel Base URL (Ollama, llama.cpp, LM Studio). API anahtarları yalnızca sunucuda saklanır.
+- **Varsayılan ücretsiz Gemini:** Yeni çalışma alanları Google Gemini'nin ücretsiz katmanında başlar (`gemini-2.5-flash`, OpenAI-uyumlu uç). Ücretsiz anahtar: [aistudio.google.com/apikey](https://aistudio.google.com/apikey).
+- **Sağlayıcı ön ayarları + model seçimi:** Ayarlar Base URL'i otomatik doldurur; OpenAI, Gemini, Anthropic + özel Base URL (Ollama, llama.cpp, LM Studio) için tek tıkla model chip'leri sunar. API anahtarları yalnızca sunucuda saklanır, istemciye asla gönderilmez.
+- **Google girişi + kullanıcı bazlı bulut kaydı:** Google ile giriş yapın (Auth.js / NextAuth v5); projeleriniz ve ayarlarınız hesabınıza (`userId`) kapsanır. Google kimlik bilgileri yoksa uygulama misafir modunda (`userId="local"`) çalışır — mevcut yerel veriler korunur.
 - **Zod doğrulama + onarım:** Bozuk JSON gelirse hata modele geri verilip en fazla 2 kez yeniden denenir; ardından yapı normalize edilir (kök düğüm, sarkan kenar temizliği).
 
 ### Teknoloji
 
-Next.js 15 (App Router) · React 19 · TypeScript · Tailwind CSS 4 · Radix UI · React Flow (`@xyflow/react`) + Dagre · SQLite (`better-sqlite3`) + Drizzle ORM · Zod
+Next.js 15 (App Router) · React 19 · TypeScript · Tailwind CSS 4 · Radix UI · React Flow (`@xyflow/react`) + Dagre · SQLite (`better-sqlite3`) + Drizzle ORM · Auth.js (NextAuth v5) · Zod
 
 ### Kurulum ve Çalıştırma
 
@@ -160,12 +180,23 @@ Veritabanı sıfır kurulumdur: `data/studio.db` otomatik oluşturulur, migratio
 ### Modeli Bağlama
 
 1. Sağ üstteki **Ayarlar**'ı açın.
-2. Sağlayıcı seçin:
+2. Sağlayıcı seçin — **Base URL otomatik dolar**, bilinen modeller tek tıkla chip olarak gelir:
+   - **Google Gemini (ücretsiz katman, varsayılan):** [aistudio.google.com/apikey](https://aistudio.google.com/apikey) adresinden ücretsiz anahtar alın; `gemini-2.5-flash` / `flash-lite` / `pro` seçin.
+   - **OpenAI / Anthropic:** kendi API anahtarınız + model chip'i.
    - **Özel / Yerel Sunucu:** Base URL `http://localhost:1234/v1` (LM Studio), `http://localhost:11434/v1` (Ollama), `http://localhost:8080/v1` (llama.cpp). API key boş bırakılabilir.
-   - **OpenAI / Gemini / Anthropic:** kendi API anahtarınız.
-3. Model adını yazın → **Bağlantıyı Test Et** → **Kaydet**.
+3. Model adını seçin/yazın → **Bağlantıyı Test Et** → **Kaydet**. Ayarlar kullanıcı bazında saklanır.
 
-Alternatif: ortam değişkenleri (`.env.example` → `.env.local`): `LLM_PROVIDER`, `LLM_BASE_URL`, `LLM_API_KEY`, `LLM_MODEL`, `LLM_TEMPERATURE`. DB'deki ayarlar env'i override eder.
+Alternatif: ortam değişkenleri (`.env.example` → `.env.local`): `LLM_PROVIDER`, `LLM_BASE_URL`, `LLM_API_KEY`, `LLM_MODEL_NAME`, `LLM_TEMPERATURE`. DB'deki ayarlar env'i override eder.
+
+### Google ile Giriş (opsiyonel)
+
+Projeler ve ayarlar Google hesabınıza kaydedilebilir. OAuth'u bir kez yapılandırın:
+
+1. Google Cloud Console → **OAuth 2.0 Client ID** (Web application).
+2. Authorized redirect URI: `http://localhost:3000/api/auth/callback/google`.
+3. `.env.local` içine `GOOGLE_CLIENT_ID`, `GOOGLE_CLIENT_SECRET` ve bir `AUTH_SECRET` (`openssl rand -base64 32`) koyup yeniden başlatın.
+
+**Google ile Giriş** butonu otomatik aktifleşir. Bu değerler yoksa uygulama misafir modunda (`userId="local"`) kalır ve tüm mevcut yerel veriler korunur.
 
 > Not: Reasoning (düşünen) modellerde bağlantı testi ve iterasyonlar daha uzun sürebilir; sunucu tarafı zaman aşımı 15 dk'dır.
 
@@ -193,15 +224,18 @@ npm run test:diff   # deterministik diff motoru birim testleri (LLM gerektirmez)
 | POST | `/api/projects/[id]/generate-prompt` | `{format:"master"\|"phased"\|"docs"}` |
 | GET | `/api/projects/[id]/diff?from=1&to=3` | İki versiyon arası deterministik diff |
 | GET | `/api/projects/[id]/versions` | Versiyon listesi |
-| GET/PUT | `/api/settings` | Ayarlar (API key maskeli döner) |
+| GET/PUT | `/api/settings` | Ayarlar (kullanıcı bazlı; API key maskeli döner) |
 | POST | `/api/settings/test` | Bağlantı testi |
+| GET/POST | `/api/auth/[...nextauth]` | Auth.js (NextAuth v5) Google girişi / callback / oturum |
+| GET | `/api/auth/config` | `{ googleConfigured }` — Google OAuth kurulu mu |
 
 ### Mimari Notlar
 
 ```
 src/
-├── app/                  # Next.js App Router + API route handler'ları
-├── components/           # Studio kabuğu: sidebar, topbar, flow-map, structure-view, right-panel, settings
+├── auth.ts               # Auth.js (NextAuth v5) yapılandırması — Google provider, JWT oturum
+├── app/                  # Next.js App Router + API route handler'ları (/api/auth/* dahil)
+├── components/           # Studio kabuğu: sidebar, topbar, flow-map, structure-view, right-panel, settings, user-menu
 └── lib/
     ├── types.ts          # Zod structureJson / diff / analiz / öneri şemaları
     ├── diff.ts           # computeProjectDiff — deterministik, ID bazlı
@@ -210,7 +244,9 @@ src/
     ├── projects.ts       # İş mantığı: iterate/analyze/suggest/prompt/apply
     ├── clarify.ts        # Netleştirme orkestrasyonu: start/answer/commit/cancel
     ├── clarify-store.ts  # Netleştirme oturumu kalıcılığı (turlar JSON, aktif oturum)
-    └── settings.ts       # Sunucu tarafı ayar yönetimi (key istemciye sızmaz)
+    ├── users.ts          # Kullanıcı upsert/get (Google sub → userId; misafir = "local")
+    ├── auth-user.ts      # getCurrentUserId() — oturum userId veya misafir fallback
+    └── settings.ts       # Kullanıcı bazlı sunucu tarafı ayarlar (key istemciye sızmaz)
 ```
 
 - **ID koruma kuralı:** Sistem promptu LLM'e mevcut ID'leri aynen korumasını, yalnızca yeni öğelere yeni ID vermesini söyler; `normalizeStructure` sarkan kenarları/eksik kökü onarır, diff her zaman kodda hesaplanır.

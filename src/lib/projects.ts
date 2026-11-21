@@ -11,6 +11,7 @@ import {
   type PromptFormat,
 } from "./types";
 import { getSettings } from "./settings";
+import { GUEST_USER_ID } from "./users";
 import { chatCompletion, LlmError } from "./llm/client";
 import { chatJson } from "./llm/json";
 import {
@@ -32,8 +33,8 @@ import type {
 
 const iso = (ms: number) => new Date(ms).toISOString();
 
-function requireModel() {
-  const cfg = getSettings();
+function requireModel(userId: string = GUEST_USER_ID) {
+  const cfg = getSettings(userId);
   if (!cfg.modelName) {
     throw new LlmError("Model adı tanımlı değil. Ayarlar'dan bir model seçin (Ayarlar ikonu).");
   }
@@ -64,9 +65,9 @@ function versionDto(v: typeof schema.projectVersions.$inferSelect): VersionDto {
   };
 }
 
-export function listProjects(q?: string): ProjectDto[] {
+export function listProjects(q?: string, userId: string = GUEST_USER_ID): ProjectDto[] {
   const db = getDb();
-  const rows = db.select().from(schema.projects).orderBy(desc(schema.projects.updatedAt)).all();
+  const rows = db.select().from(schema.projects).where(eq(schema.projects.userId, userId)).orderBy(desc(schema.projects.updatedAt)).all();
   const filtered = q
     ? rows.filter(
         (p) =>
@@ -77,11 +78,12 @@ export function listProjects(q?: string): ProjectDto[] {
   return filtered.map(projectDto);
 }
 
-export function createProject(title: string, description: string): ProjectDto {
+export function createProject(title: string, description: string, userId: string = GUEST_USER_ID): ProjectDto {
   const db = getDb();
   const t = now();
   const row = {
     id: newId(),
+    userId,
     title: title.trim(),
     description: description.trim(),
     createdAt: t,
@@ -92,16 +94,16 @@ export function createProject(title: string, description: string): ProjectDto {
   return projectDto(row);
 }
 
-export function getProjectRow(id: string) {
+export function getProjectRow(id: string, userId: string = GUEST_USER_ID) {
   const db = getDb();
-  const p = db.select().from(schema.projects).where(eq(schema.projects.id, id)).get();
+  const p = db.select().from(schema.projects).where(and(eq(schema.projects.id, id), eq(schema.projects.userId, userId))).get();
   if (!p) throw new LlmError("Proje bulunamadı.", 404);
   return p;
 }
 
-export function renameProject(id: string, title: string, description?: string): ProjectDto {
+export function renameProject(id: string, title: string, description?: string, userId: string = GUEST_USER_ID): ProjectDto {
   const db = getDb();
-  const p = getProjectRow(id);
+  const p = getProjectRow(id, userId);
   const values = {
     title: title.trim() || p.title,
     description: description !== undefined ? description.trim() : p.description,
@@ -111,9 +113,9 @@ export function renameProject(id: string, title: string, description?: string): 
   return projectDto({ ...p, ...values });
 }
 
-export function deleteProject(id: string): void {
+export function deleteProject(id: string, userId: string = GUEST_USER_ID): void {
   const db = getDb();
-  getProjectRow(id);
+  getProjectRow(id, userId);
   // foreign_keys ON + CASCADE: ilişkili tüm kayıtlar temizlenir.
   db.delete(schema.projects).where(eq(schema.projects.id, id)).run();
 }
@@ -139,9 +141,9 @@ export function getLatestVersion(projectId: string) {
     .get();
 }
 
-export function getProjectDetail(id: string): ProjectDetailDto {
+export function getProjectDetail(id: string, userId: string = GUEST_USER_ID): ProjectDetailDto {
   const db = getDb();
-  const p = getProjectRow(id);
+  const p = getProjectRow(id, userId);
   const versions = getVersions(id);
   const versionNumberById = new Map(versions.map((v) => [v.id, v.versionNumber]));
   const analyses: AnalysisDto[] = db
@@ -196,12 +198,12 @@ export function getProjectDetail(id: string): ProjectDetailDto {
 }
 
 /** Çekirdek akış: yeni ekleme -> LLM -> Zod doğrulama -> deterministik diff -> yeni versiyon. */
-export async function iterateProject(projectId: string, userInput: string): Promise<VersionDto> {
+export async function iterateProject(projectId: string, userInput: string, userId: string = GUEST_USER_ID): Promise<VersionDto> {
   const db = getDb();
-  const p = getProjectRow(projectId);
+  const p = getProjectRow(projectId, userId);
   const input = userInput.trim();
   if (!input) throw new LlmError("Ekleme metni boş olamaz.");
-  const cfg = requireModel();
+  const cfg = requireModel(userId);
 
   const latest = getLatestVersion(projectId);
   const prevStructure: Structure | null = latest
@@ -236,12 +238,12 @@ export async function iterateProject(projectId: string, userInput: string): Prom
   return versionDto(row);
 }
 
-export async function analyzeProject(projectId: string): Promise<AnalysisDto> {
+export async function analyzeProject(projectId: string, userId: string = GUEST_USER_ID): Promise<AnalysisDto> {
   const db = getDb();
-  const p = getProjectRow(projectId);
+  const p = getProjectRow(projectId, userId);
   const latest = getLatestVersion(projectId);
   if (!latest) throw new LlmError("Analiz için önce projeye bir ekleme yapıp v1'i oluşturun.");
-  const cfg = requireModel();
+  const cfg = requireModel(userId);
   const structure = JSON.parse(latest.structureJson) as Structure;
   const report = await chatJson(cfg, buildAnalyzeMessages(p.title, structure), analysisReportSchema, {
     maxTokens: 12000,
@@ -267,12 +269,12 @@ export async function analyzeProject(projectId: string): Promise<AnalysisDto> {
   };
 }
 
-export async function suggestProject(projectId: string): Promise<SuggestionDto[]> {
+export async function suggestProject(projectId: string, userId: string = GUEST_USER_ID): Promise<SuggestionDto[]> {
   const db = getDb();
-  const p = getProjectRow(projectId);
+  const p = getProjectRow(projectId, userId);
   const latest = getLatestVersion(projectId);
   if (!latest) throw new LlmError("Öneri için önce projeye bir ekleme yapıp v1'i oluşturun.");
-  const cfg = requireModel();
+  const cfg = requireModel(userId);
   const structure = JSON.parse(latest.structureJson) as Structure;
   const result = await chatJson(cfg, buildSuggestMessages(p.title, structure), suggestionListSchema, {
     maxTokens: 12000,
@@ -309,9 +311,9 @@ export async function suggestProject(projectId: string): Promise<SuggestionDto[]
   }));
 }
 
-export async function applySuggestion(projectId: string, suggestionId: string): Promise<VersionDto> {
+export async function applySuggestion(projectId: string, suggestionId: string, userId: string = GUEST_USER_ID): Promise<VersionDto> {
   const db = getDb();
-  getProjectRow(projectId);
+  getProjectRow(projectId, userId);
   const s = db
     .select()
     .from(schema.aiSuggestions)
@@ -321,7 +323,8 @@ export async function applySuggestion(projectId: string, suggestionId: string): 
   if (s.status === "applied") throw new LlmError("Bu öneri zaten uygulanmış.");
   const version = await iterateProject(
     projectId,
-    `[Otomatik öneri] ${s.title}\n${s.description}`
+    `[Otomatik öneri] ${s.title}\n${s.description}`,
+    userId
   );
   db.update(schema.aiSuggestions)
     .set({ status: "applied" })
@@ -333,9 +336,11 @@ export async function applySuggestion(projectId: string, suggestionId: string): 
 export function setSuggestionStatus(
   projectId: string,
   suggestionId: string,
-  status: "dismissed" | "pending"
+  status: "dismissed" | "pending",
+  userId: string = GUEST_USER_ID
 ): void {
   const db = getDb();
+  getProjectRow(projectId, userId);
   const s = db
     .select()
     .from(schema.aiSuggestions)
@@ -345,12 +350,12 @@ export function setSuggestionStatus(
   db.update(schema.aiSuggestions).set({ status }).where(eq(schema.aiSuggestions.id, suggestionId)).run();
 }
 
-export async function generatePrompt(projectId: string, format: PromptFormat): Promise<PromptDto> {
+export async function generatePrompt(projectId: string, format: PromptFormat, userId: string = GUEST_USER_ID): Promise<PromptDto> {
   const db = getDb();
-  const p = getProjectRow(projectId);
+  const p = getProjectRow(projectId, userId);
   const latest = getLatestVersion(projectId);
   if (!latest) throw new LlmError("Prompt üretmek için önce projeye bir ekleme yapıp v1'i oluşturun.");
-  const cfg = requireModel();
+  const cfg = requireModel(userId);
   const structure = JSON.parse(latest.structureJson) as Structure;
   let content = await chatCompletion(cfg, buildPromptMessages(p.title, structure, format), {
     maxTokens: 12000,
