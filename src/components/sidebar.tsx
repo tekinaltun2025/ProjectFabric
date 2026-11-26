@@ -1,6 +1,6 @@
 "use client";
 
-import { Plus, Search, Trash2, GitBranch, Layers } from "lucide-react";
+import { Plus, Search, Trash2, GitBranch, Layers, FolderKanban } from "lucide-react";
 import clsx from "clsx";
 import type { ProjectDto, VersionDto } from "@/lib/dto";
 import { diffCounts } from "@/lib/diff";
@@ -13,6 +13,7 @@ interface Props {
   onSearch: (q: string) => void;
   projectId: string | null;
   onSelectProject: (id: string) => void;
+  onCloseProject: () => void;
   onNewProject: () => void;
   onDeleteProject: (id: string) => void;
   projectTitle: string | null;
@@ -33,6 +34,9 @@ export default function Sidebar(p: Props) {
       </div>
 
       <div className="space-y-2 border-b border-edge p-3">
+        <Button variant="subtle" className="w-full" onClick={p.onCloseProject} disabled={!p.projectId} title="Mevcut projeden çık, proje listesine dön">
+          <FolderKanban className="h-4 w-4" /> Projeler
+        </Button>
         <Button variant="primary" className="w-full" onClick={p.onNewProject}>
           <Plus className="h-4 w-4" /> Yeni Proje
         </Button>

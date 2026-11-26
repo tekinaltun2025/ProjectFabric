@@ -74,6 +74,15 @@ export default function Studio() {
     return d;
   }, []);
 
+  const handleCloseProject = useCallback(() => {
+    setProjectId(null);
+    setDetail(null);
+    setVersionNumber(0);
+    setSelectedNodeId(null);
+    setRightTab("detail");
+    refreshProjects(search || undefined);
+  }, [refreshProjects, search]);
+
   async function run(action: string, message: string, fn: () => Promise<void>) {
     setBusy({ action, message });
     try {
@@ -221,6 +230,7 @@ export default function Studio() {
         onSearch={setSearch}
         projectId={projectId}
         onSelectProject={openProject}
+        onCloseProject={handleCloseProject}
         onNewProject={() => setNewProjectOpen(true)}
         onDeleteProject={handleDeleteProject}
         projectTitle={detail?.project.title ?? null}
