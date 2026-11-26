@@ -33,4 +33,5 @@ export const FORMAT_LABEL: Record<string, string> = {
   master: "Tek Parça Ana Prompt",
   phased: "Fazlı Uygulama Planı",
   docs: "Teknik Doküman Paketi",
+  all: "Herşey (Tüm Formatlar)",
 };

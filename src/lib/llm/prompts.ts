@@ -87,11 +87,11 @@ Her kategoriden en az 1, toplam 6-10 öneri üret. description: önerinin ne old
 export function buildPromptMessages(
   projectTitle: string,
   structure: Structure,
-  format: PromptFormat
+  format: Exclude<PromptFormat, "all">
 ): ChatMessage[] {
   const base = `Sen, kod yazan yapay zeka araçlarına (Cursor, Claude Code, Copilot vb.) verilmek üzere eksiksiz geliştirme promptları hazırlayan bir kıdemli yazılım mimarısın. Projenin zaman içinde biriken TÜM detaylarını, modüllerini, iş kurallarını ve teknik kararlarını derle. Çıktı doğrudan Markdown olsun (JSON değil). Türkçe yaz; teknik terimler İngilizce kalabilir.`;
 
-  const formatInstructions: Record<PromptFormat, string> = {
+  const formatInstructions: Record<Exclude<PromptFormat, "all">, string> = {
     master: `FORMAT: Tek Parça Ana Prompt (Master Prompt).
 Şu bölümleri içersin:
 1. Rol ve Hedef (kod yazan modele hitaben)

@@ -1,7 +1,7 @@
 "use client";
 
 import { useEffect, useMemo, useState } from "react";
-import { Plus, Copy, Check, Download, Sparkles, MousePointerClick, MessageCircleQuestion, Send, CheckCircle2 } from "lucide-react";
+import { Plus, Copy, Check, Download, Sparkles, MousePointerClick, MessageCircleQuestion, Send, CheckCircle2, FileCode2 } from "lucide-react";
 import clsx from "clsx";
 import type { ProjectDetailDto, VersionDto, SuggestionDto, ClarifySessionDto } from "@/lib/dto";
 import type { PromptFormat } from "@/lib/types";
@@ -498,14 +498,15 @@ function PromptTab({ detail, busy, onGenerate }: { detail: ProjectDetailDto | nu
 
   return (
     <div className="space-y-3">
-      <div className="flex gap-2">
-        <Select className="flex-1" value={format} onChange={(e) => setFormat(e.target.value as PromptFormat)}>
+      <div className="space-y-2">
+        <Select className="w-full" value={format} onChange={(e) => setFormat(e.target.value as PromptFormat)}>
           <option value="master">Tek Parça Ana Prompt</option>
           <option value="phased">Fazlı Uygulama Planı</option>
           <option value="docs">Teknik Doküman Paketi (PRD + ARCH + TASKS)</option>
+          <option value="all">Herşey — Tüm Formatlar Bir Arada</option>
         </Select>
-        <Button variant="primary" onClick={() => onGenerate(format)} busy={busy?.action === "prompt"} disabled={!detail.project.currentVersionNumber}>
-          Üret
+        <Button variant="primary" className="w-full" onClick={() => onGenerate(format)} busy={busy?.action === "prompt"} disabled={!detail.project.currentVersionNumber}>
+          <FileCode2 className="h-4 w-4" /> Prompt Çıkar
         </Button>
       </div>
       {detail.prompts.length === 0 && (

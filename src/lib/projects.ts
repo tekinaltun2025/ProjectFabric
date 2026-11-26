@@ -22,6 +22,7 @@ import {
 } from "./llm/prompts";
 import { newId, now } from "./api-utils";
 import { getActiveClarify } from "./clarify-store";
+import { FORMAT_LABEL } from "./node-meta";
 import type {
   ProjectDto,
   VersionDto,
@@ -385,14 +386,24 @@ export async function generatePrompt(projectId: string, format: PromptFormat, us
   if (!latest) throw new LlmError("Prompt üretmek için önce projeye bir ekleme yapıp v1'i oluşturun.");
   const cfg = requireModel(userId);
   const structure = JSON.parse(latest.structureJson) as Structure;
-  let content = await chatCompletion(cfg, buildPromptMessages(p.title, structure, format), {
-    maxTokens: 12000,
-    timeoutMs: 900_000,
-  });
-  content = content.trim();
-  // Model tüm çıktıyı tek kod çitine sardıysa çiti kaldır.
-  const fence = content.match(/^```(?:markdown|md)?\s*\n([\s\S]*?)\n```$/);
-  if (fence) content = fence[1].trim();
+  const stripFence = (text: string) => {
+    const t = text.trim();
+    const fence = t.match(/^```(?:markdown|md)?\s*\n([\s\S]*?)\n```$/);
+    return fence ? fence[1].trim() : t;
+  };
+  const opts = { maxTokens: 12000, timeoutMs: 900_000 };
+  let content: string;
+  if (format === "all") {
+    // "Herşey": üç formatın gerçek çıktısını tek belgede birleştir.
+    const parts: string[] = [];
+    for (const f of ["master", "phased", "docs"] as const) {
+      const raw = await chatCompletion(cfg, buildPromptMessages(p.title, structure, f), opts);
+      parts.push(`# BÖLÜM: ${FORMAT_LABEL[f]}\n\n${stripFence(raw)}`);
+    }
+    content = parts.join("\n\n---\n\n");
+  } else {
+    content = stripFence(await chatCompletion(cfg, buildPromptMessages(p.title, structure, format), opts));
+  }
   const row = {
     id: newId(),
     projectId,

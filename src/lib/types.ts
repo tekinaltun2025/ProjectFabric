@@ -202,7 +202,7 @@ export const clarifyResponseSchema = z.object({
 });
 export type ClarifyResponse = z.infer<typeof clarifyResponseSchema>;
 
-export const PROMPT_FORMATS = ["master", "phased", "docs"] as const;
+export const PROMPT_FORMATS = ["master", "phased", "docs", "all"] as const;
 export type PromptFormat = (typeof PROMPT_FORMATS)[number];
 
 export const PROVIDERS = ["openai", "gemini", "anthropic", "custom"] as const;
