@@ -24,7 +24,7 @@ interface Props {
   onCommitClarify: () => void;
   onCancelClarify: () => void;
   busy: BusyState;
-  onApplySuggestion: (sid: string) => void;
+  onApplySuggestionsBatch: (sids: string[]) => void;
   onDismissSuggestion: (sid: string) => void;
   onGeneratePrompt: (format: PromptFormat) => void;
 }
@@ -114,7 +114,7 @@ export default function RightPanel(p: Props) {
             detail={p.detail}
             latestVersion={p.latestVersion}
             busy={p.busy}
-            onApply={p.onApplySuggestion}
+            onApplyBatch={p.onApplySuggestionsBatch}
             onDismiss={p.onDismissSuggestion}
           />
         )}
@@ -408,41 +408,58 @@ function ReportList({ title, items, tone }: { title: string; items: string[]; to
 
 /* ---------------- Öneriler sekmesi ---------------- */
 
-function SuggestionsTab({ detail, latestVersion, busy, onApply, onDismiss }: { detail: ProjectDetailDto | null; latestVersion: VersionDto | null; busy: BusyState; onApply: (sid: string) => void; onDismiss: (sid: string) => void }) {
+function SuggestionsTab({ detail, latestVersion, busy, onApplyBatch, onDismiss }: { detail: ProjectDetailDto | null; latestVersion: VersionDto | null; busy: BusyState; onApplyBatch: (sids: string[]) => void; onDismiss: (sid: string) => void }) {
+  const [selected, setSelected] = useState<string[]>([]);
   if (!detail || detail.suggestions.length === 0) {
-    return <EmptyState title="Henüz öneri yok" hint="'Öner' butonu projenin olgunluğuna uygun özellik, mimari, UX ve hızlı kazanım önerileri üretir. Her öneri tek tıkla projeye eklenebilir." />;
+    return <EmptyState title="Henüz öneri yok" hint="'Öner' butonu projenin olgunluğuna uygun özellik, mimari, UX ve hızlı kazanım önerileri üretir. Beğendiklerinizi 'Projeye Ekle' ile seçin, altta biriken sayaçtan tümünü tek seferde uygulayın." />;
   }
   const order = ["feature", "architecture", "ux", "quick_win"];
   const sorted = [...detail.suggestions].sort((a, b) => order.indexOf(a.category) - order.indexOf(b.category));
   const applyBusy = busy?.action === "apply";
+  const pendingIds = detail.suggestions.filter((s) => s.status === "pending").map((s) => s.id);
+  const queued = selected.filter((id) => pendingIds.includes(id));
+  const toggle = (id: string) => setSelected((prev) => (prev.includes(id) ? prev.filter((x) => x !== id) : [...prev, id]));
   return (
     <div className="space-y-2">
       {latestVersion && (
-        <p className="text-[11px] text-muted">Öneriler güncel yapı (v{latestVersion.versionNumber}) esas alınarak üretilir. “Projeye Ekle” öneriyi yeni bir ekleme olarak işleyip versiyonu ilerletir.</p>
+        <p className="text-[11px] text-muted">Öneriler güncel yapı (v{latestVersion.versionNumber}) esas alınarak üretilir. “Projeye Ekle” ile önerileri seçin; altta biriken sayaçtan tümünü tek yeni versiyona toplu uygulayın.</p>
       )}
       {sorted.map((s) => (
-        <SuggestionCard key={s.id} s={s} applyBusy={applyBusy} onApply={onApply} onDismiss={onDismiss} />
+        <SuggestionCard key={s.id} s={s} applyBusy={applyBusy} selected={queued.includes(s.id)} onToggle={toggle} onDismiss={onDismiss} />
       ))}
+      {pendingIds.length > 0 && (
+        <div className="sticky bottom-0 -mx-3 -mb-3 mt-3 flex items-center justify-between gap-2 border-t border-edge bg-panel/95 p-3 backdrop-blur">
+          <span className="text-xs font-medium text-fg">
+            <span className="text-base font-bold text-accent">{queued.length}</span> öneri seçildi
+          </span>
+          <Button variant="primary" size="sm" busy={applyBusy} disabled={queued.length === 0} onClick={() => onApplyBatch(queued)}>
+            <CheckCircle2 className="h-3.5 w-3.5" /> Toplu Önerileri Uygula
+          </Button>
+        </div>
+      )}
     </div>
   );
 }
 
-function SuggestionCard({ s, applyBusy, onApply, onDismiss }: { s: SuggestionDto; applyBusy: boolean; onApply: (sid: string) => void; onDismiss: (sid: string) => void }) {
+function SuggestionCard({ s, applyBusy, selected, onToggle, onDismiss }: { s: SuggestionDto; applyBusy: boolean; selected: boolean; onToggle: (sid: string) => void; onDismiss: (sid: string) => void }) {
+  const isPending = s.status === "pending";
   return (
-    <div className={clsx("rounded-lg border p-3", s.status === "pending" ? "border-edge bg-panel2/40" : "border-edge/50 bg-panel2/20 opacity-70")}>
+    <div className={clsx("rounded-lg border p-3 transition-colors", isPending ? (selected ? "border-accent/60 bg-accent/10" : "border-edge bg-panel2/40") : "border-edge/50 bg-panel2/20 opacity-70")}>
       <div className="flex items-center gap-2">
         <Badge tone="accent">{CATEGORY_LABEL[s.category]}</Badge>
         <span className="text-[10px] text-muted">v{s.versionNumber}</span>
         {s.status === "applied" && <Badge tone="added">✓ Uygulandı</Badge>}
         {s.status === "dismissed" && <Badge tone="removed">Reddedildi</Badge>}
+        {isPending && selected && <Badge tone="accent">Seçildi</Badge>}
       </div>
       <h4 className="mt-1.5 text-sm font-semibold">{s.title}</h4>
       <p className="mt-1 text-[11px] leading-snug text-muted">{s.description}</p>
       {s.impact && <p className="mt-1 text-[10px] italic text-accent2">Etki: {s.impact}</p>}
-      {s.status === "pending" && (
+      {isPending && (
         <div className="mt-2 flex gap-2">
-          <Button variant="success" size="sm" onClick={() => onApply(s.id)} busy={applyBusy}>
-            <Plus className="h-3 w-3" /> Projeye Ekle
+          <Button variant={selected ? "subtle" : "success"} size="sm" onClick={() => onToggle(s.id)} disabled={applyBusy}>
+            {selected ? <Check className="h-3 w-3" /> : <Plus className="h-3 w-3" />}
+            {selected ? "Seçildi ✓" : "Projeye Ekle"}
           </Button>
           <Button variant="ghost" size="sm" onClick={() => onDismiss(s.id)} disabled={applyBusy}>
             Reddet

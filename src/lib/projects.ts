@@ -1,4 +1,4 @@
-import { and, desc, eq } from "drizzle-orm";
+import { and, desc, eq, inArray } from "drizzle-orm";
 import { getDb, schema } from "./db";
 import { computeProjectDiff } from "./diff";
 import {
@@ -329,6 +329,34 @@ export async function applySuggestion(projectId: string, suggestionId: string, u
   db.update(schema.aiSuggestions)
     .set({ status: "applied" })
     .where(eq(schema.aiSuggestions.id, suggestionId))
+    .run();
+  return version;
+}
+
+/** Toplu uygulama: seçilen bekleyen önerileri TEK iterasyonda tek yeni versiyona işler. */
+export async function applySuggestions(
+  projectId: string,
+  suggestionIds: string[],
+  userId: string = GUEST_USER_ID
+): Promise<VersionDto> {
+  const db = getDb();
+  getProjectRow(projectId, userId);
+  const ids = [...new Set(suggestionIds)].filter(Boolean);
+  if (ids.length === 0) throw new LlmError("Uygulanacak öneri seçilmedi.");
+  const rows = db
+    .select()
+    .from(schema.aiSuggestions)
+    .where(and(eq(schema.aiSuggestions.projectId, projectId), inArray(schema.aiSuggestions.id, ids)))
+    .all();
+  const pending = rows.filter((s) => s.status === "pending");
+  if (pending.length === 0) throw new LlmError("Seçilen öneriler zaten uygulanmış veya reddedilmiş.");
+  const input =
+    "[Otomatik öneriler — toplu uygulama]\n" +
+    pending.map((s, i) => `${i + 1}. ${s.title}\n${s.description}`).join("\n\n");
+  const version = await iterateProject(projectId, input, userId);
+  db.update(schema.aiSuggestions)
+    .set({ status: "applied" })
+    .where(inArray(schema.aiSuggestions.id, pending.map((s) => s.id)))
     .run();
   return version;
 }

@@ -158,14 +158,14 @@ export default function Studio() {
     });
   };
 
-  const handleApplySuggestion = (sid: string) => {
-    if (!projectId) return;
-    run("apply", "Öneri projeye ekleniyor ve yeni versiyon üretiliyor…", async () => {
-      const { version } = await clientApi.applySuggestion(projectId, sid);
+  const handleApplySuggestionsBatch = (sids: string[]) => {
+    if (!projectId || sids.length === 0) return;
+    run("apply", `${sids.length} öneri toplu uygulanıyor ve yeni versiyon üretiliyor…`, async () => {
+      const { version } = await clientApi.applySuggestionsBatch(projectId, sids);
       await refreshDetail(projectId);
       await refreshProjects(search || undefined);
       setVersionNumber(version.versionNumber);
-      notify("ok", `Öneri uygulandı → v${version.versionNumber}.`);
+      notify("ok", `${sids.length} öneri toplu uygulandı → v${version.versionNumber}.`);
     });
   };
 
@@ -300,7 +300,7 @@ export default function Studio() {
             onCommitClarify={handleCommitClarify}
             onCancelClarify={handleCancelClarify}
             busy={busy}
-            onApplySuggestion={handleApplySuggestion}
+            onApplySuggestionsBatch={handleApplySuggestionsBatch}
             onDismissSuggestion={handleDismissSuggestion}
             onGeneratePrompt={handleGeneratePrompt}
           />

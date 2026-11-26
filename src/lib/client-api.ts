@@ -52,6 +52,8 @@ export const clientApi = {
   suggest: (id: string) => post<{ suggestions: SuggestionDto[] }>(`/api/projects/${id}/suggest`),
   applySuggestion: (id: string, sid: string) =>
     post<{ version: VersionDto }>(`/api/projects/${id}/suggestions/${sid}`),
+  applySuggestionsBatch: (id: string, suggestionIds: string[]) =>
+    post<{ version: VersionDto }>(`/api/projects/${id}/suggestions/batch`, { suggestionIds }),
   dismissSuggestion: (id: string, sid: string) =>
     api<{ updated: boolean }>(`/api/projects/${id}/suggestions/${sid}`, {
       method: "PATCH",
