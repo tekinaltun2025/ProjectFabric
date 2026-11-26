@@ -10,6 +10,7 @@ import TopBar from "./topbar";
 import FlowMap from "./flow-map";
 import StructureView from "./structure-view";
 import RightPanel from "./right-panel";
+import Dashboard from "./dashboard";
 import SettingsModal from "./settings-modal";
 import { Button, EmptyState, Field, Input, Modal, Spinner, Textarea } from "./ui";
 
@@ -263,15 +264,13 @@ export default function Studio() {
 
         <div className="flex min-h-0 flex-1">
           <main className="relative min-w-0 flex-1">
-            {!detail || !currentVersion ? (
+            {!detail ? (
+              <Dashboard projects={projects} onOpen={openProject} onNew={() => setNewProjectOpen(true)} />
+            ) : !currentVersion ? (
               <EmptyState
                 icon={<FolderKanban className="h-10 w-10" />}
-                title={detail ? "Bu projenin henüz versiyonu yok" : "Bir proje seçin veya yeni proje oluşturun"}
-                hint={
-                  detail
-                    ? "Sağdaki 'Projeye Ekleme Yap' kutusuna ilk fikrinizi yazın; model netleştirme soruları sorsun, 'Ekleme Tamam' ile v1'i başlatın."
-                    : "Soldaki 'Yeni Proje' butonuyla başlayın. Her ekleme, netleştirme sorularının ardından projeyi yeni bir versiyona taşır."
-                }
+                title="Bu projenin henüz versiyonu yok"
+                hint="Sağdaki 'Projeye Ekleme Yap' kutusuna ilk fikrinizi yazın; model netleştirme soruları sorsun, 'Ekleme Tamam' ile v1'i başlatın."
               />
             ) : view === "map" ? (
               <FlowMap

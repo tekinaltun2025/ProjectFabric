@@ -42,7 +42,7 @@ function requireModel(userId: string = GUEST_USER_ID) {
   return cfg;
 }
 
-function projectDto(p: typeof schema.projects.$inferSelect): ProjectDto {
+function projectDto(p: typeof schema.projects.$inferSelect, latestScore: number | null = null): ProjectDto {
   return {
     id: p.id,
     title: p.title,
@@ -50,6 +50,7 @@ function projectDto(p: typeof schema.projects.$inferSelect): ProjectDto {
     createdAt: iso(p.createdAt),
     updatedAt: iso(p.updatedAt),
     currentVersionNumber: p.currentVersionNumber,
+    latestScore,
   };
 }
 
@@ -76,7 +77,15 @@ export function listProjects(q?: string, userId: string = GUEST_USER_ID): Projec
           p.description.toLocaleLowerCase("tr").includes(q.toLocaleLowerCase("tr"))
       )
     : rows;
-  return filtered.map(projectDto);
+  // Proje başına en güncel analizin hazırlık skoru (createdAt desc → ilk görülen).
+  const analyses = db
+    .select({ projectId: schema.aiAnalyses.projectId, readinessScore: schema.aiAnalyses.readinessScore })
+    .from(schema.aiAnalyses)
+    .orderBy(desc(schema.aiAnalyses.createdAt))
+    .all();
+  const latestScore = new Map<string, number>();
+  for (const a of analyses) if (!latestScore.has(a.projectId)) latestScore.set(a.projectId, a.readinessScore);
+  return filtered.map((p) => projectDto(p, latestScore.get(p.id) ?? null));
 }
 
 export function createProject(title: string, description: string, userId: string = GUEST_USER_ID): ProjectDto {

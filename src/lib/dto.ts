@@ -10,6 +10,8 @@ export interface ProjectDto {
   createdAt: string;
   updatedAt: string;
   currentVersionNumber: number;
+  /** En güncel analizin hazırlık skoru (0-100); analiz yoksa null. */
+  latestScore: number | null;
 }
 
 export interface VersionDto {
