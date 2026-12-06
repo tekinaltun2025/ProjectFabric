@@ -253,3 +253,10 @@ src/
 - **Öneri uygulama akışı:** `apply` = öneri metnini `userInput` olarak iterate'e gönderir; öneri `applied` işaretlenir ve yeni versiyonun diff'i haritada anında görünür.
 - **Netleştirme akışı:** `clarify` oturumu DB'de kalıcıdır (sayfa yenilense de sürer). `commit` ("Ekleme Tamam") soru-yanıt transkriptini orijinal eklemenin altına ekleyip `iterateProject`'i çağırır; böylece diff/versiyon mantığı tek yoldan yürür. Model `done=true` dese bile versiyon **yalnızca kullanıcı onayıyla** oluşur.
 - **Uzun üretim zaman aşımı:** Node undici'nin varsayılan 300s `bodyTimeout`'u reasoning modellerinin uzun üretimlerini kesiyordu; `llm/client.ts` özel bir undici `Agent` (headers/body timeout 0) kullanır, zaman aşımı yalnızca `AbortController` (`timeoutMs`) ile yönetilir.
+
+## ⭐ Projeyi destekle
+
+Bu proje işinize yaradıysa, verdiğiniz **yıldız** başkalarının da onu bulmasını sağlar. Tek tık sürer ve bu projeyi sürdürmeye değip değmediğine dair aldığım en net sinyal budur.
+
+[![GitHub stars](https://img.shields.io/github/stars/tekinaltun2025/ProjectFabric?style=social)](https://github.com/tekinaltun2025/ProjectFabric/stargazers)
+
