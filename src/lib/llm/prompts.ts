@@ -10,37 +10,49 @@ import type { ClarifyRound } from "../clarify-store";
 
 const ID_RULES = `
 DÜĞÜM ID KURALLARI (KESİNLİKLE UY):
-1. Mevcut yapıdaki her düğümün, kenarın ve teknik kararın ID'sini AYNEN koru.
-2. Değişen öğelerin ID'sini değiştirme; yalnızca içeriğini (title, description, priority, status, parentId) güncelle.
+1. Mevcut yapıdaki her düğümün, kenarın ve teknik kararın ID'sini AYNEN kullan; mevcut bir öğeye yalnızca bu ID ile update veya remove uygula.
+2. Mevcut bir öğeyi değiştirmek için "add" KULLANMA (var olan ID'ye add geçersizdir); "update" kullan. ID'sini asla değiştirme.
 3. Yalnızca YENİ eklenen öğelere yeni, benzersiz, kısa ve anlamlı ID ver (örn. "mod-odeme", "feat-fatura-listesi"). ID'ler küçük harf, tire içerebilir; boşluk ve Türkçe karakter kullanma.
-4. Bir öğeyi kaldırmak ancak kullanıcı açıkça isterse mümkündür; aksi halde hiçbir mevcut öğeyi silme.
-5. "root" ID'li kök düğüm her zaman kalır, parentId=null olur, type="module" olur.
-6. Her düğümün parentId'si yapıdaki geçerli bir düğüm ID'si olmalı (hiyerarşi: Kök -> Modüller -> Özellikler/Ekranlar/Veri Varlıkları/Entegrasyonlar/Kurallar).
-7. Kenarların source ve target'ı geçerli düğüm ID'leri olmalı; kendine dönen kenar yasak.
+4. Bir öğeyi kaldırmak (remove) ancak kullanıcı açıkça isterse mümkündür; aksi halde HİÇBİR mevcut öğeyi silme. Silmeler kullanıcı onayı olmadan uygulanmaz.
+5. "root" ID'li kök düğüm her zaman kalır; silinemez.
+6. Her düğümün parentId'si yapıdaki geçerli bir düğüm ID'si olmalı (hiyerarşi: Kök -> Modüller -> Özellikler/Ekranlar/Veri Varlıkları/Entegrasyonlar/Kurallar). Aynı yanıtta eklediğin düğümü parentId olarak kullanabilirsin.
+7. Kenarların source ve target'ı geçerli düğüm ID'leri olmalı (aynı yanıtta eklenenler dahil); kendine dönen kenar yasak.
 8. type yalnızca şunlardan biri olabilir: module | feature | data_model | integration | rule | screen.
 9. priority: low | medium | high. status: planned | in_progress | done.
+10. Aynı öğeye (aynı tür ve ID) yalnızca TEK işlem uygula; yeni bir düğümü hem add hem update etme, son değerleri add içinde ver.
 `.trim();
 
 export function buildIterateMessages(
   projectTitle: string,
-  prevStructure: Structure | null,
+  prevStructure: Structure,
   userInput: string
 ): ChatMessage[] {
-  const system = `Sen bir yazılım mimarısın. Görevin: kullanıcının proje fikrine yaptığı yeni eklemeyi, projenin mevcut yapısal JSON şemasına HİÇBİR MEVCUT YAPIYI BOZMADAN entegre etmek ve güncellenmiş tam yapıyı üretmek.
+  const system = `Sen bir yazılım mimarısın. Görevin: kullanıcının proje fikrine yaptığı yeni eklemeyi, projenin mevcut yapısal JSON şemasına HİÇBİR MEVCUT YAPIYI BOZMADAN entegre etmek. Yapının TAMAMINI yazma; yalnızca değişiklikleri (ops) ve kısa bir özeti döndür. Kod, işlemleri mevcut yapıya uygular ve farkı hesaplar.
 
 ${ID_RULES}
 
 ÇIKTI KURALLARI:
 - Yalnızca geçerli bir JSON nesnesi yaz. Markdown, kod çiti, açıklama YASAK.
-- Şema: { "structure": { "overview": { "summary": string, "problem": string, "targetAudience": string }, "nodes": [ { "id": string, "parentId": string|null, "type": string, "title": string, "description": string, "priority": string, "status": string } ], "edges": [ { "id": string, "source": string, "target": string, "label": string } ], "techDecisions": [ { "id": string, "title": string, "rationale": string } ] }, "changeSummary": string }
-- changeSummary: bu eklemeyle neyin değiştiğini anlatan 1-3 cümlelik Türkçe özet. Diff listesi ÜRETME; farkı kod hesaplayacak.
-- overview'i yeni eklemeye göre güncelle ama mevcut bilgiyi koru.
+- Şema: { "changeSummary": string, "overview"?: { "summary"?: string, "problem"?: string, "targetAudience"?: string }, "ops": Op[] }
+- Op biçimleri (op: add | update | remove, kind: node | edge | techDecision):
+  { "op": "add", "kind": "node", "item": { "id": string, "parentId": string|null, "type": string, "title": string, "description": string, "priority": string, "status": string } }
+  { "op": "add", "kind": "edge", "item": { "id": string, "source": string, "target": string, "label": string } }
+  { "op": "add", "kind": "techDecision", "item": { "id": string, "title": string, "rationale": string } }
+  { "op": "update", "kind": "node", "id": string, "changes": { YALNIZ değişen alanlar: parentId, type, title, description, priority, status } }
+  { "op": "update", "kind": "edge", "id": string, "changes": { source, target, label alanlarından değişenler } }
+  { "op": "update", "kind": "techDecision", "id": string, "changes": { title, rationale alanlarından değişenler } }
+  { "op": "remove", "kind": "node" | "edge" | "techDecision", "id": string }
+- update'te değişmeyen alanları YAZMA; yazılmayan alanlar aynen kalır.
+- overview: yalnızca değişen alanları ver; hiçbiri değişmediyse overview'i hiç yazma. Mevcut bilgiyi koru, yeni eklemeyle genişlet.
+- changeSummary: bu eklemeyle neyin değiştiğini anlatan 1-3 cümlelik Türkçe özet. Diff listesi ÜRETME.
+- ops boş olmamalı (overview tek başına da yeterlidir).
 - Yeni ekleme belirsizse makul mimari varsayımlar yap ve description'da belirt.
 - Tüm başlık ve açıklamalar Türkçe olsun.`;
 
-  const user = prevStructure
-    ? `PROJE: ${projectTitle}\n\nMEVCUT YAPISAL JSON (ID'leri koru):\n${JSON.stringify(prevStructure)}\n\nKULLANICININ YENİ EKLEMESİ:\n${userInput}\n\nGüncellenmiş tam yapıyı ve changeSummary'yi JSON olarak üret.`
-    : `PROJE: ${projectTitle}\n\nBu proje henüz boş (yalnızca kök düğüm var). İlk ekleme olarak aşağıdaki fikri tam bir yapısal şemaya dönüştür:\n${userInput}\n\nKök düğümün ID'si "root", parentId=null, type="module", title="${projectTitle}" olmalı. Alt modüller, özellikler, veri modelleri, ekranlar ve teknik kararlar üret. JSON olarak döndür.`;
+  const isEmpty = prevStructure.nodes.length === 1 && prevStructure.nodes[0].id === "root" && prevStructure.edges.length === 0 && prevStructure.techDecisions.length === 0;
+  const user = isEmpty
+    ? `PROJE: ${projectTitle}\n\nBu proje henüz boş: yapıda yalnızca "root" kök düğümü var (aşağıda). İlk ekleme olarak aşağıdaki fikri tam bir yapıya dönüştür; TÜM düğümleri, kenarları ve teknik kararları "add" ile ekle (root zaten var, onu add etme; gerekirse overview ver). Alt modüller, özellikler, veri modelleri, ekranlar ve teknik kararlar üret.\n\nMEVCUT YAPISAL JSON:\n${JSON.stringify(prevStructure)}\n\nKULLANICININ İLK EKLEMESİ:\n${userInput}\n\nYanıtı { changeSummary, overview, ops } JSON'u olarak üret.`
+    : `PROJE: ${projectTitle}\n\nMEVCUT YAPISAL JSON (ID'leri aynen kullan):\n${JSON.stringify(prevStructure)}\n\nKULLANICININ YENİ EKLEMESİ:\n${userInput}\n\nYalnızca değişiklikleri içeren { changeSummary, overview?, ops } JSON'unu üret; yapının tamamını tekrar yazma.`;
 
   return [
     { role: "system", content: system },

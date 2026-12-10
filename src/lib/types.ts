@@ -180,12 +180,12 @@ export const suggestionListSchema = z.object({
   suggestions: z.array(suggestionSchema).min(1),
 });
 
-/** İterasyon çıktısı: yeni yapı + kısa değişim özeti. Diff'i KOD hesaplar. */
-export const iterationResultSchema = z.object({
-  structure: structureSchema,
-  changeSummary: z.string().min(1),
-});
-export type IterationResult = z.infer<typeof iterationResultSchema>;
+/**
+ * İterasyon çıktısı (yama): model yapının tamamını değil, yalnız değişiklikleri (ops) döndürür.
+ * Op ayrıntıları ve anlamsal doğrulama ops.ts içinde; fark yine KOD tarafından hesaplanır.
+ */
+export const overviewPatchSchema = overviewSchema.partial();
+export type OverviewPatch = z.infer<typeof overviewPatchSchema>;
 
 /** Netleştirme sorusu (interaktif ekleme akışı). */
 export const clarifyQuestionSchema = z.object({
