@@ -16,6 +16,7 @@
  *   ops-feature-never-acc : iterasyon yanıtı HEP ölçütsüz özellik ekler (ölçüt tek onarım turundan sonra ölçütsüz kabul edilir),
  *   tools-ok          : istekte `tools` varsa tool_calls döner (araç çağrısı DESTEKLEYEN model); diğer istekler "valid" gibi,
  *   tools-unsupported : istekte `tools` varsa HTTP 400 "does not support tools" döner (Ollama'nın verdiği hata gibi).
+ *   questions         : ilk netleştirme isteği iki şıklı soru sorar, sonrakiler "done" döner (arayüz denemesi için),
  *   (`valid` senaryosunda `tools` içeren istek düz metin yanıtlanır: araç çağırmayan model.)
  * GET /models: fake-model ve fake-coder.
  * Gelen her isteğin Authorization başlığı kaydedilir (anahtar sızıntısı testleri için).
@@ -23,8 +24,8 @@
 import { LLM_PORT } from "./ports";
 import http from "node:http";
 
-export type Scenario = "valid" | "bad-json" | "flaky-503" | "empty" | "ops-remove" | "ops-update" | "ops-bad-then-valid" | "ops-feature" | "ops-feature-noacc" | "ops-feature-never-acc" | "tools-ok" | "tools-unsupported";
-export const SCENARIOS: Scenario[] = ["valid", "bad-json", "flaky-503", "empty", "ops-remove", "ops-update", "ops-bad-then-valid", "ops-feature", "ops-feature-noacc", "ops-feature-never-acc", "tools-ok", "tools-unsupported"];
+export type Scenario = "valid" | "bad-json" | "flaky-503" | "empty" | "ops-remove" | "ops-update" | "ops-bad-then-valid" | "ops-feature" | "ops-feature-noacc" | "ops-feature-never-acc" | "tools-ok" | "tools-unsupported" | "questions";
+export const SCENARIOS: Scenario[] = ["valid", "bad-json", "flaky-503", "empty", "ops-remove", "ops-update", "ops-bad-then-valid", "ops-feature", "ops-feature-noacc", "ops-feature-never-acc", "tools-ok", "tools-unsupported", "questions"];
 
 export interface RecordedRequest {
   method: string;
@@ -87,7 +88,18 @@ function validContent(body: unknown, scenario: Scenario, served: number): string
     if (scenario === "ops-bad-then-valid" && served === 1) ops.push({ op: "update", kind: "node", id: "yok-boyle-id", changes: { title: "x" } });
     return JSON.stringify({ changeSummary: `Sahte değişiklik ${id}`, overview: { summary: "Sahte özet" }, ops });
   }
-  if (sys.includes('"done"')) return JSON.stringify({ done: true, questions: [] });
+  if (sys.includes('"done"')) {
+    if (scenario === "questions" && served === 1) {
+      return JSON.stringify({
+        done: false,
+        questions: [
+          { id: "q1", text: "Bu özellik kimler için olacak?", options: ["Yalnız ben", "Takım arkadaşlarım", "Herkese açık"] },
+          { id: "q2", text: "Veriler nerede saklansın?", options: ["Bu cihazda", "Sunucuda"] },
+        ],
+      });
+    }
+    return JSON.stringify({ done: true, questions: [] });
+  }
   if (sys.includes('"scores"')) {
     return JSON.stringify({
       strengths: ["a"], gaps: [], contradictions: [], risks: [],
