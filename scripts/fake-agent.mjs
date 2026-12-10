@@ -6,7 +6,7 @@
  *   tw-* (test yazan, T-02/T-03/T-05): normal gibi, ek olarak çalışma klasörüne `test.mjs` yazar ve sonuç bloğunda `tests` bildirir;
  *     test.mjs JUnit XML'i (`junit.xml`) de üretir. tw-pass: testler geçer; tw-fail: HEP kalır (çıktıda yine de "Tüm testler geçti" yazar);
  *     tw-fix: ilk turda kalır, "Düzeltme turu" görevi gelince `fixed.flag` yazar ve testler geçer.
- *     `broken.flag` dosyası varsa ilk düğümün testi kalır (eskiler bozuldu senaryosu).
+ *     `broken.flag` dosyası varsa içindeki düğüm kimliğinin (boşsa ilk düğümün) testi kalır (eskiler bozuldu senaryosu).
  *   --manual           sonuç bloğuna bir `manual` madde ekler (T-08)
  *   --task-log <klasör> aldığı her görev metnini <klasör>/task-N.md olarak kaydeder
  *   llm kipi: normal gibi, ek olarak STUDIO_MODEL_BASE_URL adresine STUDIO_MODEL_API_KEY ile bir /chat/completions isteği atar (K-02b)
@@ -88,7 +88,8 @@ const failMode = ${JSON.stringify(failMode)};
 const broken = fs.existsSync("broken.flag");
 const fixed = fs.existsSync("fixed.flag");
 await new Promise((r) => setTimeout(r, 300)); // "test çalışıyor" durumu gözlenebilsin
-const failIds = broken ? ids.slice(0, 1) : failMode === "always" || (failMode === "until-fixed" && !fixed) ? ids : [];
+const brokenId = broken ? fs.readFileSync("broken.flag", "utf8").trim() : "";
+const failIds = broken ? (brokenId ? [brokenId] : ids.slice(0, 1)) : failMode === "always" || (failMode === "until-fixed" && !fixed) ? ids : [];
 const cases = ids.flatMap((id) => ["ölçüt bir", "ölçüt iki"].map((c) => \`<testcase classname="fake" name="\${id}: \${c}">\${failIds.includes(id) ? '<failure message="beklenen değil"/>' : ""}</testcase>\`));
 fs.writeFileSync("junit.xml", \`<?xml version="1.0"?><testsuites><testsuite name="fake" tests="\${cases.length}">\${cases.join("")}</testsuite></testsuites>\`);
 for (let i = 0; i < 300; i++) console.log("ilerleme satırı " + i);
