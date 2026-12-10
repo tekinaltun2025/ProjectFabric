@@ -83,6 +83,11 @@ CREATE TABLE IF NOT EXISTS app_settings (
   model_name TEXT NOT NULL DEFAULT 'gemini-3.5-flash-lite',
   temperature REAL NOT NULL DEFAULT 0.3
 );
+CREATE TABLE IF NOT EXISTS auth_credentials (
+  id TEXT PRIMARY KEY,
+  password_hash TEXT NOT NULL,
+  updated_at INTEGER NOT NULL
+);
 `;
 
 export function createDb(filePath?: string) {

@@ -39,7 +39,7 @@ An AI-powered studio where you grow your ideas piece by piece over time and inst
 - **Generate Prompt:** Master Prompt, Phased Implementation Plan, or a PRD + ARCHITECTURE + TASKS bundle; Copy / Download .md.
 - **Free Gemini by default:** New workspaces start on Google Gemini's free tier (`gemini-3.5-flash-lite` via the OpenAI-compatible endpoint; `gemini-4-hydrogen` for higher quality). Grab a free key at [aistudio.google.com/apikey](https://aistudio.google.com/apikey).
 - **Provider presets + model picker:** Settings auto-fills Base URL and offers one-click model chips for OpenAI, Gemini, Anthropic + custom Base URL (Ollama, llama.cpp, LM Studio). API keys are stored server-side only and never sent to the client.
-- **Google Sign-In & per-user cloud save:** Sign in with Google (Auth.js / NextAuth v5); projects and settings are scoped to your account (`userId`). Without Google credentials the app runs in guest mode (`userId="local"`) — fully backward-compatible.
+- **Google Sign-In & per-user cloud save:** Sign in with Google (Auth.js / NextAuth v5); projects and settings are scoped to your account (`userId`). Login is required everywhere: the main way in is the local password (`npm run auth:set-password`), which maps to `userId="local"` so existing data stays visible. Google is optional and limited to `AUTH_GOOGLE_ALLOWED_EMAILS`.
 - **Zod validation + repair:** If malformed JSON arrives, the error is fed back to the model and retried up to 2 times; the structure is then normalized (root node, dangling-edge cleanup).
 
 ### Tech Stack
@@ -89,7 +89,7 @@ Projects and settings can be saved to your Google account. Configure OAuth once:
 2. Authorized redirect URI: `http://localhost:3000/api/auth/callback/google`.
 3. Put `GOOGLE_CLIENT_ID`, `GOOGLE_CLIENT_SECRET` and an `AUTH_SECRET` (`openssl rand -base64 32`) in `.env.local`, then restart.
 
-The **Google ile Giriş** button activates automatically. Without these values the app stays in guest mode (`userId="local"`) and all existing local data is preserved.
+The **Google ile Giriş** button activates automatically. Without these values Google sign-in is off; the local password login always works and keeps all existing data (`userId="local"`). Set `AUTH_GOOGLE_ALLOWED_EMAILS` (comma-separated) — only those addresses are accepted.
 
 > Note: With reasoning models, connection tests and iterations may take longer; the server-side timeout is 15 minutes.
 
@@ -138,7 +138,7 @@ src/
     ├── clarify.ts        # Clarify orchestration: start/answer/commit/cancel
     ├── clarify-store.ts  # Clarify session persistence (rounds as JSON, active session)
     ├── users.ts          # User upsert/get (Google sub → userId; guest = "local")
-    ├── auth-user.ts      # getCurrentUserId() — session userId or guest fallback
+    ├── auth-user.ts      # getCurrentUserId() — session userId, 401 error without a session
     └── settings.ts       # Per-user server-side settings (key never leaks to client)
 ```
 
@@ -166,7 +166,7 @@ Fikirlerinizi zaman içinde parça parça büyütebildiğiniz, her eklemede proj
 - **Prompt Çıkar:** Master Prompt, Fazlı Uygulama Planı veya PRD + ARCHITECTURE + TASKS paketi; Kopyala / .md İndir.
 - **Varsayılan ücretsiz Gemini:** Yeni çalışma alanları Google Gemini'nin ücretsiz katmanında başlar (`gemini-3.5-flash-lite`, OpenAI-uyumlu uç; daha yüksek kalite için `gemini-4-hydrogen`). Ücretsiz anahtar: [aistudio.google.com/apikey](https://aistudio.google.com/apikey).
 - **Sağlayıcı ön ayarları + model seçimi:** Ayarlar Base URL'i otomatik doldurur; OpenAI, Gemini, Anthropic + özel Base URL (Ollama, llama.cpp, LM Studio) için tek tıkla model chip'leri sunar. API anahtarları yalnızca sunucuda saklanır, istemciye asla gönderilmez.
-- **Google girişi + kullanıcı bazlı bulut kaydı:** Google ile giriş yapın (Auth.js / NextAuth v5); projeleriniz ve ayarlarınız hesabınıza (`userId`) kapsanır. Google kimlik bilgileri yoksa uygulama misafir modunda (`userId="local"`) çalışır — mevcut yerel veriler korunur.
+- **Giriş ve kullanıcı bazlı kayıt:** Giriş her yerde zorunludur. Ana yol yerel paroladır (`npm run auth:set-password`); `userId="local"` kimliğini verir, mevcut veriler aynen görünür. Google (Auth.js / NextAuth v5) isteğe bağlıdır ve yalnız `AUTH_GOOGLE_ALLOWED_EMAILS` listesindeki adresleri kabul eder.
 - **Zod doğrulama + onarım:** Bozuk JSON gelirse hata modele geri verilip en fazla 2 kez yeniden denenir; ardından yapı normalize edilir (kök düğüm, sarkan kenar temizliği).
 
 ### Teknoloji
@@ -216,7 +216,7 @@ Projeler ve ayarlar Google hesabınıza kaydedilebilir. OAuth'u bir kez yapılan
 2. Authorized redirect URI: `http://localhost:3000/api/auth/callback/google`.
 3. `.env.local` içine `GOOGLE_CLIENT_ID`, `GOOGLE_CLIENT_SECRET` ve bir `AUTH_SECRET` (`openssl rand -base64 32`) koyup yeniden başlatın.
 
-**Google ile Giriş** butonu otomatik aktifleşir. Bu değerler yoksa uygulama misafir modunda (`userId="local"`) kalır ve tüm mevcut yerel veriler korunur.
+**Google ile Giriş** butonu otomatik aktifleşir. Bu değerler yoksa Google girişi kapalıdır; yerel parola girişi her zaman çalışır ve mevcut veriler korunur (`userId="local"`). `AUTH_GOOGLE_ALLOWED_EMAILS` (virgülle ayrılmış) tanımlanmalıdır; yalnız o adresler girebilir.
 
 > Not: Reasoning (düşünen) modellerde bağlantı testi ve iterasyonlar daha uzun sürebilir; sunucu tarafı zaman aşımı 15 dk'dır.
 
@@ -265,7 +265,7 @@ src/
     ├── clarify.ts        # Netleştirme orkestrasyonu: start/answer/commit/cancel
     ├── clarify-store.ts  # Netleştirme oturumu kalıcılığı (turlar JSON, aktif oturum)
     ├── users.ts          # Kullanıcı upsert/get (Google sub → userId; misafir = "local")
-    ├── auth-user.ts      # getCurrentUserId() — oturum userId veya misafir fallback
+    ├── auth-user.ts      # getCurrentUserId() — oturum userId; oturum yoksa 401 hatası
     └── settings.ts       # Kullanıcı bazlı sunucu tarafı ayarlar (key istemciye sızmaz)
 ```
 

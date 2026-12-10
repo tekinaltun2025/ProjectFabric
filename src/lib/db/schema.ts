@@ -89,3 +89,10 @@ export const appSettings = sqliteTable("app_settings", {
   modelName: text("model_name").notNull().default("gemini-3.5-flash-lite"),
   temperature: real("temperature").notNull().default(0.3),
 });
+
+/** Yerel giriş parolasının özeti (scrypt). Düz parola hiçbir yerde saklanmaz. */
+export const authCredentials = sqliteTable("auth_credentials", {
+  id: text("id").primaryKey(),
+  passwordHash: text("password_hash").notNull(),
+  updatedAt: integer("updated_at").notNull(),
+});

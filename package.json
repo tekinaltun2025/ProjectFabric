@@ -9,6 +9,7 @@
     "start": "next start -p 3000",
     "db:init": "tsx scripts/db-init.ts",
     "db:backup": "tsx scripts/backup.ts",
+    "auth:set-password": "tsx scripts/set-password.ts",
     "test:diff": "tsx scripts/test-diff.ts",
     "test": "tsx scripts/run-tests.ts"
   },
