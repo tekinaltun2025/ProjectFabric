@@ -7,6 +7,7 @@
  *        --analytics-disable --no-pretty --no-stream --no-show-release-notes
  * - Görev dosyadan okunur (--message-file). --yes-always her onaya "evet" der; ajan komut çalıştırmasın diye
  *   kabuk komutu önerisi kapatılır. Aider'ın çalışma klasörüyle sınırlandırması belgelenmemiş: sandbox "yok".
+ * - Özel model bağlantısı (K-02b): applyModelProfile; bkz. customModelNote.
  * - Model ve anahtar Aider'ın kendi ortam değişkenlerinden/yapılandırmasından gelir; ana bilgisayar
  *   değişkenlerinden yalnız aşağıdaki sağlayıcı anahtarları aktarılır.
  */
@@ -29,7 +30,14 @@ export const aider: AgentAdapter = {
     verifiedAt: "2026-12-10",
     realRunTested: false,
   },
-  supportsCustomModel: false,
+  supportsCustomModel: true,
+  customModelNote:
+    "Açık: OPENAI_API_BASE ve OPENAI_API_KEY ortam değişkenleri, `--model openai/<model>` bayrağı (https://aider.chat/docs/llms/openai-compat.html) ve `--no-show-model-warnings` (bilinmeyen modelde tarayıcı açma önerisi çıkmasın; https://aider.chat/docs/config/options.html). 2026-12-10.",
+  applyModelProfile: (p) => ({
+    // Anahtarsız yerel sunucularda Aider yine de dolu bir anahtar ister; yer tutucu gizli değildir.
+    env: { OPENAI_API_BASE: p.baseUrl, OPENAI_API_KEY: p.apiKey || "yerel-anahtarsiz" },
+    args: ["--model", `openai/${p.modelName}`, "--no-show-model-warnings"],
+  }),
   detect: (override) => detectStandard("aider", aider.installHint, override),
   buildInvocation: ({ command, taskFile }) => ({
     command,

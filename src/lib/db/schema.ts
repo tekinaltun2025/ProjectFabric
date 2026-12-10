@@ -118,8 +118,21 @@ export const projectWorkspaces = sqliteTable("project_workspaces", {
   path: text("path").notNull(),
   lastCodedVersionId: text("last_coded_version_id"),
   agentId: text("agent_id"),
+  /** K-02b: seçili model bağlantısı (agent_model_profiles.id); null = yok. */
+  modelProfileId: text("model_profile_id"),
   createdAt: integer("created_at").notNull(),
   updatedAt: integer("updated_at").notNull(),
+});
+
+/** Kodlama için model bağlantıları (K-02b). apiKey yalnız sunucuda tutulur. */
+export const agentModelProfiles = sqliteTable("agent_model_profiles", {
+  id: text("id").primaryKey(),
+  userId: text("user_id").notNull().default("local"),
+  label: text("label").notNull(),
+  baseUrl: text("base_url").notNull(),
+  modelName: text("model_name").notNull(),
+  apiKey: text("api_key").notNull().default(""),
+  createdAt: integer("created_at").notNull(),
 });
 
 /** Kod ajanı ayarları (kullanıcı başına tek satır, JSON). */

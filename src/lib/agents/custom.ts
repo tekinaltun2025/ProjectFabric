@@ -19,7 +19,13 @@ export const custom: AgentAdapter = {
   taskTransport: "stdin",
   envPassThrough: [],
   verification: { sources: ["yerel tasarım (belgelenmiş argüman kuralı)"], verifiedAt: "2026-12-10", realRunTested: true },
-  supportsCustomModel: false,
+  supportsCustomModel: true,
+  customModelNote:
+    "Açık (yerel tasarım): seçili profil, ajan sürecinin ortamına STUDIO_MODEL_BASE_URL, STUDIO_MODEL_NAME ve STUDIO_MODEL_API_KEY olarak verilir; komutunuz bunları kendisi okur.",
+  applyModelProfile: (p) => ({
+    env: { STUDIO_MODEL_BASE_URL: p.baseUrl, STUDIO_MODEL_NAME: p.modelName, STUDIO_MODEL_API_KEY: p.apiKey },
+    args: [],
+  }),
   async detect(override) {
     if (!override) return { installed: false, hint: custom.installHint };
     const found = await resolveCommand(override);

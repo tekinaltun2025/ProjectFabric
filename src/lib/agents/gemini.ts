@@ -35,6 +35,8 @@ export const gemini: AgentAdapter = {
     realRunTested: false,
   },
   supportsCustomModel: false,
+  customModelNote:
+    "Kapalı: Gemini CLI'nin tek belgelenmiş adres ayarı GOOGLE_GEMINI_BASE_URL'dir ve Gemini API biçimini bekler; OpenAI uyumlu /chat/completions adresi desteklenmez. Kaynak: https://geminicli.com/docs/reference/configuration/, 2026-12-10.",
   detect: (override) => detectStandard("gemini", gemini.installHint, override),
   buildInvocation: ({ command, permission }) => ({
     command,

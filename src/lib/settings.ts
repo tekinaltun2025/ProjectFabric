@@ -41,7 +41,7 @@ const KEY_REENTER = "Adres değişti, API anahtarını yeniden girin.";
  * Kayıtlı anahtar yalnız kayıtlı adrese gider. Adres değiştiyse ve gövdede anahtar
  * yoksa kayıtlı anahtar kullanılmaz (yabancı adrese sızmasın).
  */
-export function mergeStoredKey(stored: { baseUrl: string; apiKey: string }, incoming: Settings): string {
+export function mergeStoredKey(stored: { baseUrl: string; apiKey: string }, incoming: { baseUrl: string; apiKey: string }): string {
   if (incoming.apiKey !== "") return incoming.apiKey;
   if (trimUrl(incoming.baseUrl) !== trimUrl(stored.baseUrl)) throw new ApiError(KEY_REENTER, 400);
   return stored.apiKey;

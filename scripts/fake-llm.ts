@@ -11,12 +11,16 @@
  *   ops-remove  : iterasyon yanıtı bir düğüm ekler VE mevcut son kök-dışı düğümü siler,
  *   ops-update  : iterasyon yanıtı mevcut ilk kök-dışı düğümün yalnız açıklamasını günceller,
  *   ops-bad-then-valid : ilk iterasyon yanıtı bilinmeyen ID'yi günceller (anlamsal hata), sonrakiler geçerli.
+ *   tools-ok          : istekte `tools` varsa tool_calls döner (araç çağrısı DESTEKLEYEN model); diğer istekler "valid" gibi,
+ *   tools-unsupported : istekte `tools` varsa HTTP 400 "does not support tools" döner (Ollama'nın verdiği hata gibi).
+ *   (`valid` senaryosunda `tools` içeren istek düz metin yanıtlanır: araç çağırmayan model.)
+ * GET /models: fake-model ve fake-coder.
  * Gelen her isteğin Authorization başlığı kaydedilir (anahtar sızıntısı testleri için).
  */
 import http from "node:http";
 
-export type Scenario = "valid" | "bad-json" | "flaky-503" | "empty" | "ops-remove" | "ops-update" | "ops-bad-then-valid";
-export const SCENARIOS: Scenario[] = ["valid", "bad-json", "flaky-503", "empty", "ops-remove", "ops-update", "ops-bad-then-valid"];
+export type Scenario = "valid" | "bad-json" | "flaky-503" | "empty" | "ops-remove" | "ops-update" | "ops-bad-then-valid" | "tools-ok" | "tools-unsupported";
+export const SCENARIOS: Scenario[] = ["valid", "bad-json", "flaky-503", "empty", "ops-remove", "ops-update", "ops-bad-then-valid", "tools-ok", "tools-unsupported"];
 
 export interface RecordedRequest {
   method: string;
@@ -118,7 +122,7 @@ export function startFakeLlm(port = 3101): Promise<FakeLlm> {
       try { body = JSON.parse(Buffer.concat(chunks).toString("utf8")); } catch { /* gövde yok */ }
       requests.push({ method: req.method ?? "", url: url.pathname, authorization: (req.headers["authorization"] as string) ?? null, body });
       if (delayMs > 0) await new Promise((r) => setTimeout(r, delayMs));
-      if (url.pathname === "/models") return send(200, { data: [{ id: "fake-model" }] });
+      if (url.pathname === "/models") return send(200, { data: [{ id: "fake-model" }, { id: "fake-coder" }] });
       if (url.pathname !== "/chat/completions" || req.method !== "POST") return send(404, { error: { message: "yok" } });
       served++;
       const wrap = (content: string) => send(200, { choices: [{ message: { content }, finish_reason: "stop" }] });
@@ -129,8 +133,16 @@ export function startFakeLlm(port = 3101): Promise<FakeLlm> {
           return res.end(JSON.stringify({ error: { message: "geçici hata" } }));
         }
       }
+      const hasTools = Array.isArray((body as { tools?: unknown })?.tools);
+      if (hasTools && scenario === "tools-unsupported") return send(400, { error: { message: "registry.fake/fake-coder does not support tools" } });
+      if (hasTools && scenario === "tools-ok") {
+        return send(200, {
+          choices: [{ message: { content: null, tool_calls: [{ id: "call_1", type: "function", function: { name: "dosya_yaz", arguments: JSON.stringify({ yol: "a.txt" }) } }] }, finish_reason: "tool_calls" }],
+        });
+      }
       if (scenario === "bad-json") return wrap("bu geçerli bir json değil {");
       if (scenario === "empty") return wrap("");
+      if (hasTools) return wrap("Araç çağırmak yerine düz metin yazdım.");
       return wrap(validContent(body, scenario, served));
     });
   });

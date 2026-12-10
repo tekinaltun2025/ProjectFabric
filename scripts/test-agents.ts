@@ -19,6 +19,7 @@ if (!process.env.STUDIO_DB_PATH) process.env.STUDIO_DB_PATH = path.join(tmp, "t.
 import { splitArgs, resolveCommand, buildChildEnv } from "../src/lib/agents/exec";
 import { ADAPTERS, getAdapter } from "../src/lib/agents";
 import { validateAgentConfig } from "../src/lib/agents/settings";
+import { validateAllowedCommands } from "../src/lib/agents/claude-code";
 import { completeUtf8Length } from "../src/lib/runs/log";
 import { wrapWithMemoryLimit, recoverInterruptedRuns } from "../src/lib/runs/runner";
 import { validateWorkspacePath } from "../src/lib/runs/workspace";
@@ -94,7 +95,9 @@ async function main() {
   for (const a of ADAPTERS) {
     assert.ok(a.verification.verifiedAt && a.verification.sources.length > 0);
     assert.ok(["calisma-klasoru", "kismi", "yok"].includes(a.sandbox));
-    assert.equal(a.supportsCustomModel, false);
+    assert.equal(a.supportsCustomModel, a.id === "aider" || a.id === "custom", `${a.id} özel model desteği`);
+    assert.ok(a.customModelNote.length > 20, `${a.id}: kaynak/neden notu`);
+    assert.equal(typeof a.applyModelProfile === "function", a.supportsCustomModel, `${a.id}: applyModelProfile yalnız destekleyende`);
     const inv = a.buildInvocation({ ...ctx, customArgs: [] });
     assert.ok(!inv.args.some((x) => /^<<<|^# Görev/.test(x)), "görev metni argümana gömülmez");
   }
@@ -105,6 +108,43 @@ async function main() {
   const dnf = await getAdapter("codex")!.detect(undefined);
   if (!dnf.installed) assert.match(dnf.hint ?? "", /codex/);
   console.log("PASS K-02a: bağdaştırıcı komut satırları, tehlikeli seçenek ayrı, görev argümana gömülmez, detect");
+
+  // --- C: izinli komutlar (yalnız Claude Code) ---
+  const cc = getAdapter("claude-code")!;
+  const allowed = cc.buildInvocation({ ...ctx, permission: "komut-izinli", allowedCommands: ["npm test", "npm run build", "pytest -x"] });
+  assert.deepEqual(allowed.args, [
+    "-p", "--permission-mode", "acceptEdits", "--permission-prompts", "none",
+    "--allowedTools", "Bash(npm test *)", "Bash(npm run build *)", "Bash(pytest -x *)",
+    "--output-format", "stream-json", "--verbose", "--no-session-persistence",
+  ]);
+  assert.ok(!allowed.args.includes("--dangerously-skip-permissions"));
+  assert.ok(!cc.buildInvocation(ctx).args.includes("--allowedTools"), "varsayılan kipte --allowedTools yok");
+  assert.ok(cc.permissionOptions.some((o) => o.id === "komut-izinli" && o.note && !o.warning));
+  for (const id of ["codex", "gemini", "aider", "custom"]) assert.ok(!getAdapter(id)!.permissionOptions.some((o) => o.id === "komut-izinli"), `${id} komut-izinli sunmaz`);
+  // kabuk karakterli önek tek bir dizi öğesi olarak kalır (kabuk yok)
+  const weird = cc.buildInvocation({ ...ctx, permission: "komut-izinli", allowedCommands: ["make; rm -rf x $(y)"] }).args;
+  assert.ok(weird.includes("Bash(make; rm -rf x $(y) *)"));
+  assert.equal(validateAllowedCommands(["  npm test  "])[0], "npm test");
+  for (const bad of [[""], ["   "], ["a\nb"], ["a\rb"], ["a\u0000b"], ["a\tb"], ["npm *"], ["npm (x)"], ["a,b"], ["x".repeat(201)]]) assert.throws(() => validateAllowedCommands(bad), /İzinli komutlar/, JSON.stringify(bad));
+  assert.throws(() => validateAllowedCommands(Array(51).fill("npm test")), /En fazla/);
+  assert.throws(() => validateAgentConfig({ permission: "komut-izinli", allowedCommands: [] }), /en az bir/);
+  assert.deepEqual(validateAgentConfig({ permission: "komut-izinli", allowedCommands: ["npm test"] }).allowedCommands, ["npm test"]);
+  assert.throws(() => validateAgentConfig({ allowedCommands: ["a\nb"] }), /İzinli komutlar/);
+  console.log("PASS C: komut-izinli kipi argüman dizisi (--allowedTools, her kural ayrı öğe), girdi doğrulaması, diğer ajanlarda yok");
+
+  // --- D: model bağlantısı uygulama ---
+  const prof = { baseUrl: "http://127.0.0.1:1234/v1", modelName: "yerel-model", apiKey: "SIR-PROFIL" };
+  assert.deepEqual(getAdapter("aider")!.applyModelProfile!(prof), {
+    env: { OPENAI_API_BASE: prof.baseUrl, OPENAI_API_KEY: "SIR-PROFIL" },
+    args: ["--model", "openai/yerel-model", "--no-show-model-warnings"],
+  });
+  assert.equal(getAdapter("aider")!.applyModelProfile!({ ...prof, apiKey: "" }).env.OPENAI_API_KEY, "yerel-anahtarsiz");
+  assert.deepEqual(getAdapter("custom")!.applyModelProfile!(prof), {
+    env: { STUDIO_MODEL_BASE_URL: prof.baseUrl, STUDIO_MODEL_NAME: "yerel-model", STUDIO_MODEL_API_KEY: "SIR-PROFIL" },
+    args: [],
+  });
+  for (const id of ["claude-code", "codex", "gemini"]) assert.equal(getAdapter(id)!.supportsCustomModel, false);
+  console.log("PASS K-02b: applyModelProfile (Aider: OPENAI_API_BASE/KEY + --model openai/<ad>; Özel: STUDIO_MODEL_*); Claude/Codex/Gemini kapalı");
 
   // --- bellek sarmalayıcı ---
   assert.deepEqual(wrapWithMemoryLimit("/usr/bin/systemd-run", { command: "/bin/ajan", args: ["-p", "a b"] }, "8G"), {

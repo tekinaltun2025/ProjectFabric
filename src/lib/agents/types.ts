@@ -4,8 +4,11 @@
  * altına bir dosya yazıp index.ts içindeki listeye eklemek yeter.
  */
 
-/** "varsayilan": ajan yalnız çalışma klasöründe dosya düzenler, onay sormaz. "tum-izinler": her denetim kapalı (tehlikeli). */
-export type PermissionMode = "varsayilan" | "tum-izinler";
+/**
+ * "varsayilan": ajan yalnız çalışma klasöründe dosya düzenler, onay sormaz. "tum-izinler": her denetim kapalı (tehlikeli).
+ * "komut-izinli": dosya düzenleme + kullanıcının yazdığı komut önekleri (yalnız bunu destekleyen bağdaştırıcıda).
+ */
+export type PermissionMode = "varsayilan" | "komut-izinli" | "tum-izinler";
 
 /**
  * Ajanın çalışma klasörüyle sınırlanma gücü:
@@ -30,7 +33,9 @@ export interface InvocationContext {
   permission: PermissionMode;
   /** Yalnız "Özel komut": kullanıcının yazdığı argümanlar (ayrıştırılmış). */
   customArgs?: string[];
-  /** K-02b: seçili model bağlantısı (şimdilik hiçbir bağdaştırıcı kullanmaz). */
+  /** "komut-izinli" kipinde ajanın çalıştırabileceği komut önekleri (doğrulanmış, boş değil). */
+  allowedCommands?: string[];
+  /** K-02b: seçili model bağlantısı; çalıştırıcı applyModelProfile çıktısını ayrıca ekler. */
   modelProfile?: ModelProfile;
 }
 
@@ -59,8 +64,10 @@ export interface DetectResult {
 export interface PermissionOption {
   id: PermissionMode;
   label: string;
-  /** Arayüzde gösterilecek uyarı (tehlikeli seçenekte zorunlu). */
+  /** Arayüzde gösterilecek uyarı (tehlikeli seçenekte zorunlu; kullanıcıdan ayrıca onay kutusu istenir). */
   warning?: string;
+  /** Bilgi notu (onay istemez). */
+  note?: string;
 }
 
 export interface AgentAdapter {
@@ -79,8 +86,10 @@ export interface AgentAdapter {
   envPassThrough: string[];
   /** Doğrulama bilgisi: arayüz "denenmedi" rozetini buradan gösterir. */
   verification: { sources: string[]; verifiedAt: string; realRunTested: boolean };
-  /** K-02b: bu ajan özel model bağlantısı alabilir mi. */
+  /** K-02b: bu ajan özel (OpenAI uyumlu /chat/completions) model bağlantısı alabilir mi. */
   supportsCustomModel: boolean;
+  /** K-02b: açıksa belgelenmiş ortam değişkeni/bayrak kaynağı; kapalıysa neden kapalı olduğu. */
+  customModelNote: string;
   /** K-02b: model bağlantısını ajanın beklediği ortam değişkenlerine/bayraklara çevirir. */
   applyModelProfile?(profile: ModelProfile): { env: Record<string, string>; args: string[] };
   detect(commandOverride?: string): Promise<DetectResult>;

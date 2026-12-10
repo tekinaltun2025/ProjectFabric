@@ -7,6 +7,8 @@ import { ApiError, newId, now } from "../api-utils";
 import { buildChildEnv, resolveCommand, splitArgs } from "../agents/exec";
 import { getAdapter, type AgentAdapter, type Invocation } from "../agents";
 import { commandOverrideFor, getAgentConfig, type AgentConfig } from "../agents/settings";
+import { getProfileRow } from "../agents/profiles";
+import { preflightProfile, preflightSummary } from "../agents/preflight";
 import { getLatestVersion, getProjectRow } from "../projects";
 import { normalizeStructure, type Structure } from "../types";
 import { dirtyPaths, headCommit } from "./git";
@@ -123,6 +125,12 @@ export async function startRun(projectId: string, userId: string): Promise<RunDt
       }
     }
 
+    // K-02b: seçili model bağlantısı. Ajan desteklemiyorsa çalıştırma başlamaz (ücretsiz yol beklenirken sessizce başka yola gidilmez).
+    const profileRow = ws.modelProfileId ? getProfileRow(userId, ws.modelProfileId) : null;
+    if (profileRow && !adapter.supportsCustomModel) {
+      throw new ApiError(`${adapter.label} özel model bağlantısını desteklemiyor. Projeden model bağlantısını kaldırın ya da başka bir ajan seçin.`, 400);
+    }
+
     const latest = getLatestVersion(projectId);
     if (!latest) throw new ApiError("Kodlamak için önce projede bir sürüm olmalı.", 400);
     const lastCoded = ws.lastCodedVersionId
@@ -141,6 +149,14 @@ export async function startRun(projectId: string, userId: string): Promise<RunDt
       throw new ApiError(`Çalışma klasöründe kaydedilmemiş değişiklikler var (${dirty.length} dosya): ${shown}${dirty.length > 10 ? ", …" : ""}. Önce commit edin ya da geri alın.`, 409);
     }
 
+    // K-02b ön denetim: adres yanıt veriyor mu, model listede mi, araç çağrısı destekleniyor mu. Biri başarısızsa başlamaz.
+    let profile: { baseUrl: string; modelName: string; apiKey: string } | null = null;
+    if (profileRow) {
+      profile = { baseUrl: profileRow.baseUrl, modelName: profileRow.modelName, apiKey: profileRow.apiKey };
+      const pre = await preflightProfile(profile);
+      if (!pre.ok) throw new ApiError(`Model bağlantısı ön denetimi başarısız ("${profileRow.label}"). ${preflightSummary(pre)}`, 400);
+    }
+
     const runId = newId();
     const dir = runsDir();
     fs.mkdirSync(dir, { recursive: true, mode: 0o700 });
@@ -149,17 +165,22 @@ export async function startRun(projectId: string, userId: string): Promise<RunDt
     fs.writeFileSync(taskFile, task.text, { mode: 0o600, flag: "wx" });
     fd = fs.openSync(logPath, "a", 0o600);
 
-    const inv = adapter.buildInvocation({ cwd, taskFile, command: det.path, permission: cfg.permission, customArgs });
+    // Ajanın sunmadığı izin düzeyi (ör. başka ajana geçilmiş) varsayılana düşer; asla daha geniş izne.
+    const permission = adapter.permissionOptions.some((o) => o.id === cfg.permission) ? cfg.permission : "varsayilan";
+    const inv = adapter.buildInvocation({ cwd, taskFile, command: det.path, permission, customArgs, allowedCommands: cfg.allowedCommands });
     const extraEnv: Record<string, string> = { ...(inv.env ?? {}) };
-    let exec: { command: string; args: string[] } = { command: inv.command, args: inv.args };
+    const applied = profile && adapter.applyModelProfile ? adapter.applyModelProfile(profile) : null;
+    if (applied) Object.assign(extraEnv, applied.env);
+    let exec: { command: string; args: string[] } = { command: inv.command, args: [...inv.args, ...(applied?.args ?? [])] };
     if (cfg.memoryLimitEnabled) {
       const sd = await resolveCommand("systemd-run");
       if (sd) {
-        exec = wrapWithMemoryLimit(sd, inv, cfg.memoryMax);
+        exec = wrapWithMemoryLimit(sd, exec, cfg.memoryMax);
         for (const k of ["XDG_RUNTIME_DIR", "DBUS_SESSION_BUS_ADDRESS"]) if (process.env[k]) extraEnv[k] = process.env[k]!;
       }
     }
-    const env = buildChildEnv(extraEnv, adapter.envPassThrough);
+    // Model bağlantısı seçiliyse ana bilgisayarın sağlayıcı anahtarları da aktarılmaz: çocukta yalnız o profilin anahtarı olur.
+    const env = buildChildEnv(extraEnv, applied ? [] : adapter.envPassThrough);
 
     db.insert(schema.agentRuns)
       .values({

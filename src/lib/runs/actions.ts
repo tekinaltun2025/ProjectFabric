@@ -2,39 +2,66 @@ import { eq } from "drizzle-orm";
 import { getDb, schema } from "../db";
 import { ApiError, now } from "../api-utils";
 import { getAdapter } from "../agents";
+import { getProfileRow } from "../agents/profiles";
 import { editProject, getLatestVersion, getProjectRow } from "../projects";
 import type { Op } from "../ops";
-import type { Structure } from "../types";
+import { normalizeStructure, type Structure } from "../types";
+import { buildTaskText } from "./task";
 import type { VersionDto } from "../dto";
 import { changedFiles, fileDiff, headCommit, isAncestorOfHead, repoToplevel, resetToCommit, safeRepoRelative, type ChangedFile } from "./git";
 import { getActiveRun } from "./runner";
 import { FINISHED, getRunRow, latestRunRow, runDto, updateRun, type RunDto } from "./store";
 import { validateWorkspacePath } from "./workspace";
 
+/** Kodlanacak işin özeti: son kodlanan sürümden en son sürüme (K-06 "Hazır" durumu). */
+export interface WorkPlanDto {
+  fromVersionNumber: number | null;
+  toVersionNumber: number | null;
+  added: number;
+  modified: number;
+  removed: number;
+  /** true ise "Kodla" çalışmaz (planda yeni iş yok ya da sürüm yok). */
+  empty: boolean;
+}
+
 export interface WorkspaceDto {
   path: string;
   agentId: string | null;
+  /** K-02b: seçili model bağlantısı (agent_model_profiles.id) ya da null. */
+  modelProfileId: string | null;
   lastCodedVersionId: string | null;
+  plan: WorkPlanDto;
+}
+
+function workPlan(projectId: string, lastCodedVersionId: string | null, title: string): WorkPlanDto {
+  const db = getDb();
+  const latest = getLatestVersion(projectId);
+  if (!latest) return { fromVersionNumber: null, toVersionNumber: null, added: 0, modified: 0, removed: 0, empty: true };
+  const lastCoded = lastCodedVersionId ? db.select().from(schema.projectVersions).where(eq(schema.projectVersions.id, lastCodedVersionId)).get() : undefined;
+  const next = normalizeStructure(JSON.parse(latest.structureJson) as Structure, title);
+  const t = buildTaskText(lastCoded ? (JSON.parse(lastCoded.structureJson) as Structure) : null, next, title);
+  return { fromVersionNumber: lastCoded?.versionNumber ?? null, toVersionNumber: latest.versionNumber, ...t.counts, empty: t.empty };
 }
 
 export function getWorkspace(projectId: string, userId: string): WorkspaceDto | null {
-  getProjectRow(projectId, userId);
+  const project = getProjectRow(projectId, userId);
   const w = getDb().select().from(schema.projectWorkspaces).where(eq(schema.projectWorkspaces.projectId, projectId)).get();
-  return w ? { path: w.path, agentId: w.agentId, lastCodedVersionId: w.lastCodedVersionId } : null;
+  return w ? { path: w.path, agentId: w.agentId, modelProfileId: w.modelProfileId, lastCodedVersionId: w.lastCodedVersionId, plan: workPlan(projectId, w.lastCodedVersionId, project.title) } : null;
 }
 
 /** Çalışma klasörünü tanımlar/günceller. `path` verilirse doğrulanır; `agentId: null` genel ayara döner. */
-export async function setWorkspace(projectId: string, userId: string, input: { path?: string; agentId?: string | null }): Promise<WorkspaceDto> {
+export async function setWorkspace(projectId: string, userId: string, input: { path?: string; agentId?: string | null; modelProfileId?: string | null }): Promise<WorkspaceDto> {
   getProjectRow(projectId, userId);
   if (getActiveRun()?.projectId === projectId) throw new ApiError("Çalıştırma sürerken çalışma klasörü değiştirilemez.", 409);
   const db = getDb();
   const cur = db.select().from(schema.projectWorkspaces).where(eq(schema.projectWorkspaces.projectId, projectId)).get();
   if (input.agentId && !getAdapter(input.agentId)) throw new ApiError(`Bilinmeyen kod ajanı: ${input.agentId}`, 400);
+  if (input.modelProfileId) getProfileRow(userId, input.modelProfileId); // yoksa / başkasınınsa 404
   if (!cur && input.path === undefined) throw new ApiError("Çalışma klasörü yolu gerekli.", 400);
   const t = now();
   if (!cur) {
     const p = await validateWorkspacePath(input.path);
-    db.insert(schema.projectWorkspaces).values({ projectId, path: p, lastCodedVersionId: null, agentId: input.agentId ?? null, createdAt: t, updatedAt: t }).run();
+    db.insert(schema.projectWorkspaces).values({ projectId, path: p, lastCodedVersionId: null, agentId: input.agentId ?? null, modelProfileId: input.modelProfileId ?? null, createdAt: t, updatedAt: t }).run();
   } else {
     const set: Partial<typeof cur> = { updatedAt: t };
     if (input.path !== undefined) {
@@ -45,6 +72,7 @@ export async function setWorkspace(projectId: string, userId: string, input: { p
       }
     }
     if (input.agentId !== undefined) set.agentId = input.agentId;
+    if (input.modelProfileId !== undefined) set.modelProfileId = input.modelProfileId;
     db.update(schema.projectWorkspaces).set(set).where(eq(schema.projectWorkspaces.projectId, projectId)).run();
   }
   return getWorkspace(projectId, userId)!;

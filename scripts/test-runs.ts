@@ -19,6 +19,7 @@ import { startFakeLlm } from "./fake-llm";
 import { ApiError } from "../src/lib/api-utils";
 import { saveSettings } from "../src/lib/settings";
 import { saveAgentConfig, getAgentConfig } from "../src/lib/agents/settings";
+import { createProfile } from "../src/lib/agents/profiles";
 import { createProject, iterateProject, acceptDraft, editProject, getVersions } from "../src/lib/projects";
 import { getActiveRun, startRun, stopActiveRun } from "../src/lib/runs/runner";
 import { getRunRow, runDto, listRuns, type RunDto } from "../src/lib/runs/store";
@@ -302,6 +303,63 @@ async function main() {
       await revertRun(p.id, r8.id, U);
       console.log("PASS K-02: systemd-run --user --scope -p MemoryMax=2G sarmalıyla çalıştırma başarılı");
     }
+
+    // --- K-02b: model bağlantısı, ön denetim, anahtar yalnız seçili profilin ve yalnız çocuk sürecin ortamında ---
+    const pa = createProfile(U, { label: "A", baseUrl: "http://127.0.0.1:3101", modelName: "fake-coder", apiKey: "SIR-PROFIL-A-0001" });
+    const pbb = createProfile(U, { label: "B", baseUrl: "http://127.0.0.1:3101", modelName: "fake-model", apiKey: "SIR-PROFIL-B-0002" });
+    // systemd-run --user --scope sarmalı AÇIK: profil ortamının sarmalayıcıdan geçip ajana ulaştığı da kanıtlanır
+    useAgent(`--mode llm --env-out ${outside}/env2.json`, fs.existsSync("/usr/bin/systemd-run") ? { memoryLimitEnabled: true, memoryMax: "2G" } : {});
+    llm.reset();
+    llm.setScenario("tools-ok");
+    await setWorkspace(p.id, U, { modelProfileId: pa.id });
+    assert.equal(getWorkspace(p.id, U)!.modelProfileId, pa.id);
+    await rejects(setWorkspace(p.id, U, { modelProfileId: "yok" }), 404, /bulunamadı/, "olmayan profil seçilemez");
+    const before = listRuns(p.id).length;
+    const r9 = await startRun(p.id, U);
+    const d9 = await finish(r9.id);
+    assert.equal(d9.status, "done", d9.errorMessage ?? "");
+    const env2 = JSON.parse(fs.readFileSync(path.join(outside, "env2.json"), "utf8")) as Record<string, string>;
+    assert.equal(env2.STUDIO_MODEL_BASE_URL, "http://127.0.0.1:3101");
+    assert.equal(env2.STUDIO_MODEL_NAME, "fake-coder");
+    assert.equal(env2.STUDIO_MODEL_API_KEY, "SIR-PROFIL-A-0001", "seçili profilin anahtarı çocukta");
+    const envText = JSON.stringify(env2);
+    assert.ok(!envText.includes("SIR-PROFIL-B"), "başka profilin anahtarı çocukta yok");
+    assert.ok(!envText.includes("SIR-AUTH") && !envText.includes("SIR-LLM") && !envText.includes("SIR-GOOGLE"), "uygulamanın sırları çocukta yok");
+    const agentCall = llm.requests.filter((q) => q.url === "/chat/completions" && !(q.body as { tools?: unknown }).tools);
+    assert.equal(agentCall.length, 1, "ajan kendi isteğini bağlantı adresine attı");
+    assert.equal(agentCall[0].authorization, "Bearer SIR-PROFIL-A-0001");
+    assert.equal((agentCall[0].body as { model: string }).model, "fake-coder");
+    assert.ok(llm.requests.every((q) => !(q.authorization ?? "").includes("PROFIL-B")), "B'nin anahtarı hiçbir istekte yok");
+    assert.ok(fs.readFileSync(runRow(r9.id).logPath, "utf8").includes("llm durumu: 200"));
+    for (const f of fs.readdirSync(runsDir)) assert.ok(!fs.readFileSync(path.join(runsDir, f), "utf8").includes("SIR-PROFIL"), `${f} içinde profil anahtarı`);
+    assert.ok(!JSON.stringify(runRow(r9.id)).includes("SIR-PROFIL"), "agent_runs kaydında anahtar yok");
+    assert.ok(!JSON.stringify(runDto(runRow(r9.id))).includes("SIR-PROFIL"));
+    await revertRun(p.id, r9.id, U);
+    console.log("PASS K-02b: profil ile çalıştırma: istek seçili adrese ve anahtarla gider; B anahtarı ve uygulama sırları çocukta yok; log ve kayıtta anahtar yok");
+
+    // ön denetim başarısız: çalıştırma başlamaz, kayıt bırakmaz, neden yazar
+    llm.setScenario("valid");
+    await rejects(startRun(p.id, U), 400, /ön denetimi başarısız \("A"\).*düz metin/, "araç çağırmayan model");
+    llm.setScenario("tools-unsupported");
+    await rejects(startRun(p.id, U), 400, /araç çağrısını desteklemiyor/, "araç desteklemeyen model");
+    llm.setScenario("tools-ok");
+    const dead = createProfile(U, { label: "Kapalı", baseUrl: "http://127.0.0.1:3199/v1", modelName: "x" });
+    await setWorkspace(p.id, U, { modelProfileId: dead.id });
+    await rejects(startRun(p.id, U), 400, /Bağlantı reddedildi/, "adres kapalı");
+    const noModel = createProfile(U, { label: "Model yok", baseUrl: "http://127.0.0.1:3101", modelName: "olmayan" });
+    await setWorkspace(p.id, U, { modelProfileId: noModel.id });
+    await rejects(startRun(p.id, U), 400, /listesinde yok/, "model listede yok");
+    assert.equal(listRuns(p.id).length, before + 1, "başarısız ön denetim kayıt bırakmaz");
+    assert.ok(!getActiveRun());
+    assert.deepEqual(await dirtyPaths(repo), [], "çalışma klasörü kirlenmedi");
+    // ajan özel model desteklemiyorsa çalıştırma başlamaz (sessizce başka yola gidilmez)
+    await setWorkspace(p.id, U, { modelProfileId: pa.id });
+    saveAgentConfig(U, { defaultAgentId: "claude-code", commandPaths: { "claude-code": process.execPath }, memoryLimitEnabled: false });
+    await rejects(startRun(p.id, U), 400, /özel model bağlantısını desteklemiyor/, "Claude Code model bağlantısı almaz");
+    await setWorkspace(p.id, U, { modelProfileId: null });
+    useAgent("--mode normal");
+    void pbb;
+    console.log("PASS K-02b: ön denetim başarısızsa (araç yok / adres kapalı / model yok) ve ajan desteklemiyorsa çalıştırma başlamaz, neden yazar, kayıt bırakmaz");
 
     // son kontrol: sır sızıntısı yok, varsayılan kayıt klasörüne yazılmadı
     for (const f of fs.readdirSync(runsDir)) assert.ok(!fs.readFileSync(path.join(runsDir, f), "utf8").includes("SIR-"), `${f} içinde sır`);

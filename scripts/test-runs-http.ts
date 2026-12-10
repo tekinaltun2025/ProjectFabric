@@ -103,6 +103,7 @@ async function main() {
     ["GET", `/api/projects/${PID}/runs`], ["POST", `/api/projects/${PID}/runs`], ["GET", `/api/projects/${PID}/runs/${RID}`],
     ["POST", `/api/projects/${PID}/runs/${RID}/stop`], ["GET", `/api/projects/${PID}/runs/${RID}/stream`], ["GET", `/api/projects/${PID}/runs/${RID}/files`],
     ["GET", `/api/projects/${PID}/runs/${RID}/diff?path=a`], ["POST", `/api/projects/${PID}/runs/${RID}/accept`], ["POST", `/api/projects/${PID}/runs/${RID}/revert`],
+    ["GET", "/api/agents/profiles"], ["POST", "/api/agents/profiles"], ["POST", "/api/agents/profiles/test"], ["PUT", "/api/agents/profiles/x"], ["DELETE", "/api/agents/profiles/x"],
   ];
   for (const [m, u] of endpoints) {
     const r = await fetch(`${BASE}${u}`, { method: m, headers: { "Content-Type": "application/json" }, body: m === "GET" || m === "DELETE" ? undefined : "{}" });
@@ -255,6 +256,73 @@ async function main() {
   assert.equal(git(repo, "status", "--porcelain"), "");
   assert.equal((await versions()).length, nv, "geri al sürüm yazmaz");
   console.log("PASS Faz 4 kabul: Geri al -> git status temiz, HEAD başlangıç commit'inde, sürüm yazılmadı");
+
+  // --- K-02b (HTTP): model bağlantıları, ön denetim, profil ile çalıştırma ---
+  const KEY = "SIR-PROFIL-HTTP-7777777";
+  r = await call("POST", "/api/agents/profiles", { label: "Sahte", baseUrl: "http://127.0.0.1:3101", modelName: "fake-coder", apiKey: KEY });
+  assert.equal(r.status, 201);
+  const prof = (await j<{ profile: { id: string; hasApiKey: boolean; apiKeyMasked: string } }>(r)).profile;
+  assert.equal(prof.hasApiKey, true);
+  assert.ok(!JSON.stringify(prof).includes(KEY));
+  assert.ok(!(await (await call("GET", "/api/agents/profiles")).text()).includes(KEY), "liste anahtarı içermez");
+  llm.reset();
+  llm.setScenario("tools-ok");
+  r = await call("POST", "/api/agents/profiles/test", { id: prof.id, baseUrl: "http://127.0.0.1:3101", modelName: "fake-coder", apiKey: "" });
+  assert.equal(r.status, 200);
+  const tr = await j<{ ok: boolean; steps: { ok: boolean }[]; models: string[] }>(r);
+  assert.equal(tr.ok, true);
+  assert.deepEqual(tr.models, ["fake-model", "fake-coder"]);
+  assert.ok(llm.requests.every((q) => q.authorization === `Bearer ${KEY}`), "boş anahtar + aynı adres: kayıtlı anahtar kullanıldı");
+  r = await call("POST", "/api/agents/profiles/test", { id: prof.id, baseUrl: "http://127.0.0.1:3199/v1", modelName: "fake-coder", apiKey: "" });
+  assert.equal(r.status, 400);
+  assert.match((await j<{ error: string }>(r)).error, /Adres değişti/, "adres değişti, anahtar boş: anahtar taşınmaz");
+  r = await call("PUT", `/api/agents/profiles/${prof.id}`, { label: "Sahte", baseUrl: "http://127.0.0.1:3199/v1", modelName: "fake-coder", apiKey: "" });
+  assert.equal(r.status, 400);
+  r = await call("POST", "/api/agents/profiles/test", { baseUrl: "http://127.0.0.1:3199/v1", modelName: "x", apiKey: "" });
+  assert.equal(r.status, 200);
+  assert.equal((await j<{ ok: boolean }>(r)).ok, false, "kapalı adres: test başarısız (200 + ok:false)");
+  r = await call("POST", "/api/agents/profiles", { label: "x", baseUrl: "http://a/v1", modelName: "m" }, { Origin: "https://baska.example" });
+  assert.equal(r.status, 403);
+  r = await fetch(`${BASE}/api/agents/profiles`, { method: "POST", headers: { cookie, "Content-Type": "text/plain" }, body: "{}" });
+  assert.equal(r.status, 415);
+  r = await call("DELETE", `/api/agents/profiles/${prof.id}`, undefined, { Origin: "https://baska.example" });
+  assert.equal(r.status, 403);
+  r = await call("POST", "/api/agents/profiles", { fromApp: true });
+  assert.equal(r.status, 201);
+  const appProf = (await j<{ profile: { id: string; baseUrl: string; modelName: string } }>(r)).profile;
+  assert.equal(appProf.baseUrl, "http://127.0.0.1:3101");
+  assert.equal(appProf.modelName, "fake-model");
+  await call("DELETE", `/api/agents/profiles/${appProf.id}`);
+
+  // proje seçimi + plan özeti
+  r = await call("PUT", `/api/projects/${pid}/workspace`, { modelProfileId: prof.id });
+  assert.equal(r.status, 200);
+  const wsDto = (await j<{ workspace: { modelProfileId: string; plan: { fromVersionNumber: number; toVersionNumber: number; added: number; empty: boolean } } }>(r)).workspace;
+  assert.equal(wsDto.modelProfileId, prof.id);
+  assert.equal(wsDto.plan.empty, false);
+  assert.equal(wsDto.plan.added, 1, "kodlanacak iş: ozl-c");
+  assert.ok(wsDto.plan.toVersionNumber > wsDto.plan.fromVersionNumber);
+  await useAgent("--mode llm");
+  llm.reset();
+  llm.setScenario("valid"); // araç çağırmayan model: çalıştırma başlamaz
+  r = await call("POST", `/api/projects/${pid}/runs`, {});
+  assert.equal(r.status, 400);
+  assert.match((await j<{ error: string }>(r)).error, /ön denetimi başarısız/);
+  llm.reset();
+  llm.setScenario("tools-ok");
+  r = await call("POST", `/api/projects/${pid}/runs`, {});
+  assert.equal(r.status, 201);
+  const runK = (await j<{ run: { id: string } }>(r)).run;
+  const evK = await readSse(await fetch(`${BASE}/api/projects/${pid}/runs/${runK.id}/stream`, { headers: { cookie } }));
+  assert.equal(evK.at(-1)!.data.status, "done");
+  const agentReq = llm.requests.find((q) => q.url === "/chat/completions" && !(q.body as { tools?: unknown }).tools)!;
+  assert.equal(agentReq.authorization, `Bearer ${KEY}`, "ajanın isteği seçili profilin adresine ve anahtarıyla gitti");
+  assert.ok(!(await (await call("GET", `/api/projects/${pid}/runs/${runK.id}`)).text()).includes(KEY), "çalıştırma yanıtında anahtar yok");
+  await call("POST", `/api/projects/${pid}/runs/${runK.id}/revert`, {});
+  r = await call("DELETE", `/api/agents/profiles/${prof.id}`);
+  assert.equal(r.status, 200);
+  assert.equal((await j<{ workspace: { modelProfileId: string | null } }>(await call("GET", `/api/projects/${pid}/workspace`))).workspace.modelProfileId, null);
+  console.log("PASS K-02b (HTTP): profil ekle/test/düzenle/sil, anahtar maskeli ve taşınmaz, guardWrite (403/415), plan özeti, ön denetim başarısızsa 400, profil ile çalıştırma sahte LLM'e seçili anahtarla gitti");
 
   // --- eşzamanlı çalıştırma, durdurma, süreç grubu ---
   await useAgent(`--mode slow --pid-out ${outside}/pids.json`);

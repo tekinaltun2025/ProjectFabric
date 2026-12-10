@@ -23,6 +23,7 @@ export async function GET() {
         taskTransport: a.taskTransport,
         verification: a.verification,
         supportsCustomModel: a.supportsCustomModel,
+        customModelNote: a.customModelNote,
         detect: await a.detect(commandOverrideFor(config, a.id)),
       }))
     );

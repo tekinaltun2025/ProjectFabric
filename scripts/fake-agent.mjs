@@ -2,7 +2,8 @@
 /**
  * Sahte kod ajanı (testler için): görevi stdin'den (ya da --task <dosya>) okur, çalışma klasörüne dosya yazar,
  * sonuç bloğunu basar. Gerçek ajan DEĞİLDİR.
- *   --mode normal | commit | slow | stubborn | fail | env | noblock | flood | argv
+ *   --mode normal | commit | slow | stubborn | fail | env | noblock | flood | argv | llm
+ *   llm kipi: normal gibi, ek olarak STUDIO_MODEL_BASE_URL adresine STUDIO_MODEL_API_KEY ile bir /chat/completions isteği atar (K-02b)
  *   --env-out <dosya>   env kipi: çocuk sürecin ortamını (JSON) buraya döker
  *   --pid-out <dosya>   slow/stubborn: kendi ve torun sürecin pid'lerini buraya yazar
  *   --argv-out <dosya>  argv kipi: aldığı argümanları (JSON) buraya yazar
@@ -18,7 +19,7 @@ const mode = opt("mode") ?? "normal";
 const sleep = (ms) => new Promise((r) => setTimeout(r, ms));
 
 if (opt("argv-out")) fs.writeFileSync(opt("argv-out"), JSON.stringify(argv));
-if (mode === "env" && opt("env-out")) fs.writeFileSync(opt("env-out"), JSON.stringify(process.env));
+if (opt("env-out")) fs.writeFileSync(opt("env-out"), JSON.stringify(process.env));
 
 const taskFile = opt("task");
 const task = taskFile ? fs.readFileSync(taskFile, "utf8") : fs.readFileSync(0, "utf8");
@@ -39,6 +40,15 @@ if (mode === "slow" || mode === "stubborn") {
 if (mode === "flood") {
   const line = "x".repeat(1023) + "\n";
   for (;;) { process.stdout.write(line); await sleep(1); }
+}
+
+if (mode === "llm") {
+  const r = await fetch(`${process.env.STUDIO_MODEL_BASE_URL}/chat/completions`, {
+    method: "POST",
+    headers: { "Content-Type": "application/json", Authorization: `Bearer ${process.env.STUDIO_MODEL_API_KEY ?? ""}` },
+    body: JSON.stringify({ model: process.env.STUDIO_MODEL_NAME, messages: [{ role: "user", content: "ajan isteği" }] }),
+  });
+  console.log("llm durumu: " + r.status);
 }
 
 fs.mkdirSync("src", { recursive: true });

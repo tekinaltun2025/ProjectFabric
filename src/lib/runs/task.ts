@@ -14,6 +14,8 @@ export interface TaskText {
   /** Görevde işi anlatılan (eklenen + değişen) düğüm kimlikleri; sonuç bloğunda yalnız bunlar kabul edilir. */
   nodeIds: string[];
   empty: boolean;
+  /** Eklenen / değişen / kaldırılan öğe sayıları (arayüzdeki iş özeti için). */
+  counts: { added: number; modified: number; removed: number };
 }
 
 const line = (s: string) => s.replace(/\r?\n/g, " ").trim();
@@ -69,7 +71,7 @@ export function buildTaskText(prev: Structure | null, next: Structure, projectTi
     RESULT_END,
     ""
   );
-  return { text: out.join("\n"), nodeIds, empty };
+  return { text: out.join("\n"), nodeIds, empty, counts: d.counts };
 }
 
 export interface ParsedResult {

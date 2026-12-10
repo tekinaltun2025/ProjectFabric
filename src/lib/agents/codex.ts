@@ -27,6 +27,8 @@ export const codex: AgentAdapter = {
   envPassThrough: ["CODEX_API_KEY"],
   verification: { sources: ["https://developers.openai.com/codex/noninteractive"], verifiedAt: "2026-12-10", realRunTested: false },
   supportsCustomModel: false,
+  customModelNote:
+    "Kapalı: Codex özel sağlayıcıyı (model_providers.<id>.base_url, env_key) destekler ama yalnız Responses API'sini (wire_api = \"responses\") konuşur; `wire_api = \"chat\"` kaldırıldı. Bu uygulamanın model bağlantısı OpenAI uyumlu /chat/completions adresidir, her adres /v1/responses sunmaz. Kaynak: https://github.com/openai/codex (codex-rs/model-provider-info), 2026-12-10.",
   detect: (override) => detectStandard("codex", codex.installHint, override),
   buildInvocation: ({ command, permission }) => ({
     command,

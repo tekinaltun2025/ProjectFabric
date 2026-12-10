@@ -5,6 +5,7 @@ import { getDb, schema } from "../db";
 import { ApiError, now } from "../api-utils";
 import { splitArgs } from "./exec";
 import { ADAPTERS, DEFAULT_AGENT_ID, getAdapter } from "./index";
+import { validateAllowedCommands } from "./claude-code";
 
 /** Kod ajanı ayarları (genel; proje bazında ajan project_workspaces.agent_id ile ezilir). */
 export const agentConfigSchema = z.object({
@@ -13,7 +14,9 @@ export const agentConfigSchema = z.object({
   commandPaths: z.record(z.string(), z.string().max(1000)).default({}),
   customCommand: z.string().max(1000).default(""),
   customArgs: z.string().max(4000).default(""),
-  permission: z.enum(["varsayilan", "tum-izinler"]).default("varsayilan"),
+  permission: z.enum(["varsayilan", "komut-izinli", "tum-izinler"]).default("varsayilan"),
+  /** "komut-izinli" kipinde Claude Code'un çalıştırabileceği komut önekleri (satır satır; ör. "npm test"). */
+  allowedCommands: z.array(z.string().max(1000)).max(200).default([]),
   timeoutSeconds: z.number().int().min(1).max(24 * 3600).default(1800),
   maxLogMb: z.number().int().min(1).max(1024).default(50),
   memoryLimitEnabled: z.boolean().default(true),
@@ -36,6 +39,14 @@ export function validateAgentConfig(input: unknown): AgentConfig {
     splitArgs(cfg.customArgs);
   } catch (e) {
     throw new ApiError(`Özel komut argümanları: ${(e as Error).message}`, 400);
+  }
+  try {
+    cfg.allowedCommands = validateAllowedCommands(cfg.allowedCommands);
+  } catch (e) {
+    throw new ApiError((e as Error).message, 400);
+  }
+  if (cfg.permission === "komut-izinli" && cfg.allowedCommands.length === 0) {
+    throw new ApiError("İzinli komutlar kipi için en az bir komut öneki girin (ör. npm test).", 400);
   }
   return cfg;
 }

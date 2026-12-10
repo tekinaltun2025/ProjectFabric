@@ -130,6 +130,16 @@ CREATE TABLE IF NOT EXISTS agent_runs (
   reported_notes TEXT NOT NULL DEFAULT ''
 );
 CREATE INDEX IF NOT EXISTS idx_agent_runs_project ON agent_runs(project_id, started_at);
+-- Faz 4 / K-02b: kodlama için model bağlantıları (anahtar yalnız sunucuda).
+CREATE TABLE IF NOT EXISTS agent_model_profiles (
+  id TEXT PRIMARY KEY,
+  user_id TEXT NOT NULL DEFAULT 'local',
+  label TEXT NOT NULL,
+  base_url TEXT NOT NULL,
+  model_name TEXT NOT NULL,
+  api_key TEXT NOT NULL DEFAULT '',
+  created_at INTEGER NOT NULL
+);
 CREATE TABLE IF NOT EXISTS auth_credentials (
   id TEXT PRIMARY KEY,
   password_hash TEXT NOT NULL,
@@ -155,6 +165,11 @@ export function createDb(filePath?: string) {
   const gpCols = sqlite.pragma("table_info(generated_prompts)") as { name: string }[];
   if (!gpCols.some((c) => c.name === "from_version_id")) {
     sqlite.exec("ALTER TABLE generated_prompts ADD COLUMN from_version_id TEXT");
+  }
+  // K-02b: proje bazında seçilen model bağlantısı (boş = yok).
+  const wsCols = sqlite.pragma("table_info(project_workspaces)") as { name: string }[];
+  if (!wsCols.some((c) => c.name === "model_profile_id")) {
+    sqlite.exec("ALTER TABLE project_workspaces ADD COLUMN model_profile_id TEXT");
   }
   // Misafir ayarlarını eski 'default' satırından 'local'e taşı (mevcut yapılandırma korunur).
   sqlite.exec(
