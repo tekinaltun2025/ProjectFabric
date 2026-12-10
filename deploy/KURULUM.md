@@ -1,28 +1,46 @@
 # Canlıya geçiş kılavuzu
 
 Bu dosya, kod tarafında hazırlanan ama canlı ortama henüz uygulanmamış adımları sırasıyla listeler.
-Komutlar canlı klasörde (`~/projects/proje-evrim-studyo`) çalıştırılır. Her adımdan sonra bir sonrakine geç.
-
-## 1. Yedek zamanlayıcısı (G-04)
+Komutlar canlı klasörde çalıştırılır. Her adımdan sonra bir sonrakine geç; sırayı değiştirme.
 
 ```bash
-mkdir -p ~/.config/systemd/user
-cp deploy/proje-evrim-backup.service deploy/proje-evrim-backup.timer ~/.config/systemd/user/
-systemctl --user daemon-reload
-systemctl --user enable --now proje-evrim-backup.timer
-systemctl --user list-timers proje-evrim-backup.timer
+cd ~/projects/proje-evrim-studyo
 ```
 
-İlk yedeği elle al ve dosyayı kontrol et:
+## 0. Yeni kodu al
+
+Geliştirme dalı `proje-evrim-studyo-v2` klasöründe, yerel depoda duruyor. `git push` gerekmez; o klasörden yerel olarak çekilir:
+
+```bash
+git status --short                      # boş olmalı (yerel değişiklik yok)
+git rev-parse HEAD > /tmp/onceki-commit.txt   # geri dönüş için sakla
+git fetch ~/projects/proje-evrim-studyo-v2 gelistirme-v2
+git merge --ff-only FETCH_HEAD
+git log --oneline -3
+```
+
+`--ff-only` hata verirse dur ve kullanıcıya haber ver (canlı dal ayrışmış demektir).
+
+## 1. Yedek al
+
+Yeni kod yedek betiğini getirdi. Şema değişmeden (yeni tablo ekleyen kod ilk açılışta çalışır) önce yedek al ve dosyayı kontrol et:
 
 ```bash
 npm run db:backup
 ls -l ~/.proje-evrim/backups/
 ```
 
-Hedef klasörü ya da saklama süresini değiştirmek için `.service` dosyasındaki `Environment=STUDIO_BACKUP_DIR=...` ve `STUDIO_BACKUP_KEEP_DAYS=...` satırlarının başındaki `#` işaretini kaldır, sonra `daemon-reload` yap.
+Çıktıda "Yedek alındı: … (3 proje, … sürüm)" görmelisin.
 
-## 2. Giriş parolası (G-02)
+## 2. Derle
+
+```bash
+npm run build
+```
+
+Dikkat: bu adımla 4. adım arasında canlı servis eski derlemeyi (ya da yarım yazılmış `.next` klasörünü) sunmaya devam eder; arayı kısa tut ve 3. adımı hazırlıklı yap.
+
+## 3. Giriş parolası (G-02)
 
 `.env.local` içinde `AUTH_SECRET` değişkeni olmalı (yoksa ekle):
 
@@ -32,7 +50,7 @@ grep -c '^AUTH_SECRET=' .env.local   # 1 çıkmalı
 echo "AUTH_SECRET=$(openssl rand -base64 32)" >> .env.local
 ```
 
-Parolayı belirle (terminal parolayı iki kez sorar, ekrana yazmaz):
+Parolayı belirle (terminal parolayı iki kez sorar, ekrana yazmaz). Bunu servisi yeniden başlatmadan YAPMALISIN; parola yoksa kimse giriş yapamaz:
 
 ```bash
 npm run auth:set-password
@@ -40,26 +58,33 @@ npm run auth:set-password
 
 Parola özeti veritabanında `auth_credentials` tablosuna yazılır. Parolayı değiştirmek için aynı komutu yeniden çalıştır; servisi yeniden başlatmak gerekmez, ama açık oturumlar sürer (hepsini düşürmek için `AUTH_SECRET` değerini değiştirip servisi yeniden başlat).
 
-İsteğe bağlı Google girişi: yalnız `AUTH_GOOGLE_ALLOWED_EMAILS=ben@ornek.com` (virgülle ayrılmış liste) tanımlıysa ve o adreslerden biriyle giriliyorsa kabul edilir. Liste yoksa Google girişi reddedilir.
+İsteğe bağlı Google girişi: `GOOGLE_CLIENT_ID`, `GOOGLE_CLIENT_SECRET` ve `AUTH_GOOGLE_ALLOWED_EMAILS=ben@ornek.com` (virgülle ayrılmış liste) tanımlıysa ve o adreslerden biriyle giriliyorsa kabul edilir. Liste yoksa Google girişi reddedilir.
 
-## 3. Derle ve servisi yeniden başlat
+## 4. Servisi yeniden başlat ve doğrula
 
 ```bash
-git pull   # ya da gelistirme-v2 dalını birleştir
-npm run build
 systemctl --user restart proje-evrim.service
 systemctl --user is-active proje-evrim.service
+curl -s -o /dev/null -w '%{http_code}\n' http://localhost:3000/api/projects   # 401 (oturumsuz, localhost dahil)
+curl -s -o /dev/null -w '%{http_code}\n' http://localhost:3000/giris          # 200
+tail -n 30 ~/.proje-evrim/app.log
 ```
 
-Kontrol (oturumsuz istek 401 dönmeli, `localhost` dahil):
+Tarayıcıdan `http://localhost:3000` aç, parolayla gir, 3 projenin (MinikAsker, Diji Projesi, Kira Takip Platformu) göründüğünü doğrula.
+
+## 5. Yedek zamanlayıcısını kur (G-04)
 
 ```bash
-curl -s -o /dev/null -w '%{http_code}\n' http://localhost:3000/api/projects
+mkdir -p ~/.config/systemd/user
+cp deploy/proje-evrim-backup.service deploy/proje-evrim-backup.timer ~/.config/systemd/user/
+systemctl --user daemon-reload
+systemctl --user enable --now proje-evrim-backup.timer
+systemctl --user list-timers proje-evrim-backup.timer
 ```
 
-Tarayıcıdan `http://localhost:3000` aç, parolayla gir, 3 projenin göründüğünü doğrula.
+Hedef klasörü ya da saklama süresini değiştirmek için `.service` dosyasındaki `Environment=STUDIO_BACKUP_DIR=...` ve `STUDIO_BACKUP_KEEP_DAYS=...` satırlarının başındaki `#` işaretini kaldır, sonra `daemon-reload` yap.
 
-## 4. Dosya izinleri (G-07)
+## 6. Dosya izinleri (G-07)
 
 ```bash
 chmod 600 .env.local
@@ -68,6 +93,32 @@ chmod 600 data/studio.db*
 stat -c '%a %n' .env.local data data/studio.db*
 ```
 
-## 5. Ağ güvenliği notu (G-02)
+## 7. Ağ güvenliği notu (G-02)
 
 Yerel ağda düz `http` ile parola ve oturum çerezi şifresiz gider. Telefondan ya da başka cihazdan erişimde Tailscale adresini kullan (bağlantı uçtan uca şifreli). İstenirse `tailscale serve` ile HTTPS eklenebilir; bu ayrı bir karar.
+
+## Geri dönüş
+
+Yeni sürüm sorun çıkarırsa, sırayla:
+
+```bash
+# 1) Eski koda dön (0. adımda saklanan commit)
+git reset --hard $(cat /tmp/onceki-commit.txt)
+# 2) Yeniden derle ve servisi başlat
+npm run build
+systemctl --user restart proje-evrim.service
+systemctl --user is-active proje-evrim.service
+```
+
+Eski kod yeni `auth_credentials` tablosunu yok sayar; veri bozulmaz. Veri de bozulduysa yedekten geri yükle:
+
+```bash
+systemctl --user stop proje-evrim.service
+mkdir -p ~/veri-bozuk && mv data/studio.db data/studio.db-wal data/studio.db-shm ~/veri-bozuk/ 2>/dev/null
+ls ~/.proje-evrim/backups/                      # kullanılacak yedeği seç
+cp ~/.proje-evrim/backups/studio-YYYYMMDD-HHMMSS.db data/studio.db
+chmod 600 data/studio.db
+systemctl --user start proje-evrim.service
+```
+
+Eski `-wal`/`-shm` dosyaları geri yüklenen dosyanın yanında kalmamalı (yukarıdaki `mv` bunları da taşır).
