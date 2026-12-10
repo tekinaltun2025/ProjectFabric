@@ -6,6 +6,7 @@ import clsx from "clsx";
 import type { StudioApi } from "../use-studio";
 import StructureView from "../structure-view";
 import PlanMap from "./map";
+import { saveNarrowPlanView } from "./format";
 import IdeaBox from "./idea-box";
 import ClarifyPage from "./clarify-page";
 import { NodeDrawer, RemovalsDrawer, useDrawerNode } from "./node-drawer";
@@ -125,7 +126,7 @@ export default function PlanPage({ s, switcher, idea, setIdea }: { s: StudioApi;
               ))}
             </Select>
           )}
-          <ViewToggle view={view} onChange={s.setView} narrow={narrow} />
+          <ViewToggle view={view} onChange={(v) => { s.setView(v); saveNarrowPlanView(v); }} narrow={narrow} />
         </div>
       </header>
 

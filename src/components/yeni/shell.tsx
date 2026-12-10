@@ -1,6 +1,6 @@
 "use client";
 
-import { useCallback, useEffect, useRef, useState } from "react";
+import { useCallback, useEffect, useLayoutEffect, useRef, useState } from "react";
 import { signOut } from "next-auth/react";
 import { ChevronDown, Ellipsis, FileCode2, FolderKanban, History, LayoutDashboard, Lightbulb, LogOut, Network, Palette, Plus, ScanSearch, Settings, Terminal } from "lucide-react";
 import clsx from "clsx";
@@ -17,6 +17,7 @@ import PromptPage from "./prompt";
 import CodePage from "./code";
 import SettingsPage from "./settings";
 import AppearancePage from "./appearance";
+import { isNarrowPlan, readNarrowPlanView } from "./format";
 
 type Section = "home" | "plan" | "history" | "analysis" | "suggestions" | "prompt" | "code" | "appearance" | "settings" | "more";
 
@@ -55,6 +56,13 @@ export default function YeniShell({ s }: { s: StudioApi }) {
     },
     [s]
   );
+
+  // Telefonda Plan "Liste" ile açılır (kayıtlı seçim varsa o); ilk boyamadan önce karar verilir, harita sonradan listeye dönüşüp kaymaz.
+  useLayoutEffect(() => {
+    if (isNarrowPlan()) s.setView(readNarrowPlanView());
+    // yalnız kabuk kurulurken
+    // eslint-disable-next-line react-hooks/exhaustive-deps
+  }, []);
 
   useEffect(() => {
     if (projects.length > 0) setProjectsLoaded(true);
