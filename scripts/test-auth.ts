@@ -11,6 +11,7 @@ process.env.STUDIO_DB_PATH = path.join(tmp, "a.db");
 const PW = "test-parolasi-9876";
 
 import { hashPassword, verifyPasswordHash, checkLocalPassword, hasLocalPassword } from "../src/lib/local-auth";
+import { safeCallback } from "../src/lib/safe-callback";
 import { lockedFor, recordFailure, recordSuccess, resetThrottle } from "../src/lib/login-throttle";
 
 // Özet: tuzlu, doğrulanır, yanlış parola ve bozuk özet reddedilir.
@@ -73,6 +74,34 @@ resetThrottle();
 for (let i = 0; i < 20; i++) recordFailure(`ip-${i}`, t0);
 assert.ok(lockedFor("yepyeni-adres", t0 + 1) > 0, "ortak sınır");
 console.log("PASS: deneme sınırı");
+
+// Kayan pencere: eski hatalar zamanla düşer.
+resetThrottle();
+const MIN = 60_000;
+for (let i = 0; i < 20; i++) recordFailure(`ip-${i}`, t0);
+assert.ok(lockedFor("yeni", t0 + 1) > 0, "20 hata sonrası ortak kilit var");
+recordFailure("a2", t0 + 16 * MIN);
+assert.equal(lockedFor("a2", t0 + 16 * MIN), 0, "(a) 16 dk sonra tek hata kilit üretmez");
+assert.equal(lockedFor("baska", t0 + 16 * MIN), 0, "(a) ortak kayıt da sıfırlandı");
+resetThrottle();
+for (let i = 0; i < 5; i++) recordFailure("w", t0 + i * MIN);
+assert.ok(lockedFor("w", t0 + 4 * MIN + 1) > 0, "(b) pencere içinde 6. deneme kilitli");
+resetThrottle();
+for (let i = 0; i < 30; i++) {
+  const t = t0 + i * 16 * MIN;
+  assert.equal(lockedFor("bilinmeyen", t), 0, `(c) ${i + 1}. tekil hata öncesi kilit yok`);
+  recordFailure("bilinmeyen", t);
+  assert.equal(lockedFor("bilinmeyen", t), 0, `(c) ${i + 1}. tekil hata kilit üretmez`);
+}
+console.log("PASS: kayan pencere (a, b, c)");
+
+// callbackUrl: yalnız aynı kaynaklı göreli yol
+for (const [input, want] of [
+  ["/", "/"], ["/projeler?a=1", "/projeler?a=1"], [null, "/"], ["", "/"],
+  ["//evil.example", "/"], ["/\\evil.example", "/"], ["https://evil.example", "/"], ["evil", "/"],
+  ["/\t/evil.example", "/"], ["/\n/evil.example", "/"], ["/a\\b", "/"], ["javascript:alert(1)", "/"],
+] as const) assert.equal(safeCallback(input), want, String(input));
+console.log("PASS: safeCallback açık yönlendirmeyi engeller");
 
 // İkinci katman: istek bağlamı/oturum yokken getCurrentUserId misafire düşmez, 401 hatası verir.
 process.env.AUTH_SECRET = "test-secret-test-secret-test-secret";

@@ -4,6 +4,7 @@ import { useState, type FormEvent } from "react";
 import { signIn } from "next-auth/react";
 import { Lock } from "lucide-react";
 import { Button, Input } from "@/components/ui";
+import { safeCallback } from "@/lib/safe-callback";
 
 /** Yerel parola girişi. Başarılıysa callbackUrl'e (yalnız aynı site içi yol) döner. */
 export default function LoginPage() {
@@ -26,8 +27,8 @@ export default function LoginPage() {
         setPassword("");
         return;
       }
-      const cb = new URLSearchParams(window.location.search).get("callbackUrl") ?? "/";
-      window.location.href = cb.startsWith("/") && !cb.startsWith("//") ? cb : "/";
+      // Gezinme hedefi yalnız doğrulanmış callbackUrl'dir; sunucunun döndürdüğü res.url kullanılmaz.
+      window.location.href = safeCallback(new URLSearchParams(window.location.search).get("callbackUrl"));
     } catch {
       setError("Giriş yapılamadı. Bağlantıyı kontrol edin.");
     } finally {
