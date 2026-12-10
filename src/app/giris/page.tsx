@@ -1,40 +1,17 @@
 "use client";
 
-import { useState, type FormEvent } from "react";
-import { signIn } from "next-auth/react";
 import { Lock } from "lucide-react";
 import { Button, Input } from "@/components/ui";
-import { safeCallback } from "@/lib/safe-callback";
+import { useDesign } from "@/components/design-provider";
+import { useLogin } from "@/components/use-login";
+import YeniLogin from "@/components/yeni/login";
 
-/** Yerel parola girişi. Başarılıysa callbackUrl'e (yalnız aynı site içi yol) döner. */
+/** Yerel parola girişi. Seçili tasarıma göre yeni ya da klasik görünüm; mantık useLogin'de. */
 export default function LoginPage() {
-  const [password, setPassword] = useState("");
-  const [busy, setBusy] = useState(false);
-  const [error, setError] = useState<string | null>(null);
+  const { design } = useDesign();
+  const { password, setPassword, busy, error, submit } = useLogin();
 
-  const submit = async (e: FormEvent) => {
-    e.preventDefault();
-    setBusy(true);
-    setError(null);
-    try {
-      const res = await signIn("credentials", { password, redirect: false });
-      if (res?.error) {
-        setError(
-          res.code === "rate_limited"
-            ? "Çok fazla hatalı deneme. Bir süre bekleyip yeniden deneyin."
-            : "Parola yanlış."
-        );
-        setPassword("");
-        return;
-      }
-      // Gezinme hedefi yalnız doğrulanmış callbackUrl'dir; sunucunun döndürdüğü res.url kullanılmaz.
-      window.location.href = safeCallback(new URLSearchParams(window.location.search).get("callbackUrl"));
-    } catch {
-      setError("Giriş yapılamadı. Bağlantıyı kontrol edin.");
-    } finally {
-      setBusy(false);
-    }
-  };
+  if (design === "yeni") return <YeniLogin password={password} setPassword={setPassword} busy={busy} error={error} submit={submit} />;
 
   return (
     <main className="flex min-h-screen items-center justify-center p-4">
