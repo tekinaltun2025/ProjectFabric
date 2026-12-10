@@ -128,6 +128,7 @@ async function main() {
     const dir = fs.realpathSync(fs.mkdtempSync(path.join(tmp, `${name}-`)));
     git(dir, "init", "-q");
     if (localIdentity) { execFileSync("git", ["config", "user.name", "Yerel Kisi"], { cwd: dir }); execFileSync("git", ["config", "user.email", "yerel@kisi.test"], { cwd: dir }); }
+    fs.writeFileSync(path.join(dir, ".gitignore"), "junit.xml\n*.flag\n");
     fs.writeFileSync(path.join(dir, "README.md"), "# r\n");
     git(dir, "add", "-A");
     git(dir, "commit", "-qm", "ilk");
@@ -269,6 +270,21 @@ async function main() {
   assert.equal(git(repo, "log", "-1", "--format=%s"), `Adım 2/${N}: ${plan.steps[1].title}`);
   console.log("PASS: kısmi kabul -> '(kalanlar)' adımı araya girdi, plan N+1 adım");
 
+  // kalanlar adımında yine kısmi kabul -> yeni kalanlar adımı, başlıkta tek "(kalanlar)", hiçbir düğüm plandan düşmedi
+  const runK = await startStep(pid, plan.id);
+  assert.equal(runK.stepIndex, 2);
+  r = await call("POST", `/api/projects/${pid}/runs/${runK.id}/accept`, { nodeIds: [] });
+  assert.equal(r.status, 200, await r.clone().text());
+  const accK = (await j<{ stepPlan: any }>(r)).stepPlan;
+  assert.equal(accK.steps.length, N + 2);
+  assert.equal(accK.currentStep, 3);
+  assert.equal(accK.steps[3].title, accK.steps[2].title, "başlık aynen");
+  assert.equal(accK.steps[3].title.split("(kalanlar)").length - 1, 1, "başlıkta tek '(kalanlar)'");
+  assert.deepEqual(accK.steps[3].nodes.map((n: any) => n.id), [s1.at(-1)]);
+  const inPlan = new Set(accK.steps.flatMap((s: any) => s.nodes.map((n: any) => n.id)));
+  for (const n of plan.steps.flatMap((s: any) => s.nodes)) assert.ok(inPlan.has(n.id), `${n.id} plandan düşmedi`);
+  console.log("PASS: kalanlar adımında yine kısmi kabul -> yeni kalanlar adımı girdi, tek '(kalanlar)', düğüm düşmedi");
+
   // kalan adımların hepsi: son kabulde plan done
   let cur = await stepPlan(pid);
   const total = cur.steps.length;
@@ -336,6 +352,58 @@ async function main() {
   assert.equal(git(repo3, "log", "-1", "--format=%an <%ae>"), "Proje Evrim <proje-evrim@localhost>", "yedek kimlik kullanıldı");
   assert.equal(git(repo3, "status", "--porcelain"), "");
   console.log("PASS: kimliksiz depoda adım kabulü commit attı (yedek kimlik: Proje Evrim)");
+
+  // === Senaryo 4: test komutlu zincir + adım planı: ilk tur kaldı -> düzeltme turu geçti ===
+  assert.equal((await call("PUT", "/api/agents/settings", { defaultAgentId: "custom", customCommand: node, customArgs: `${AGENT} --mode tw-fix`, memoryLimitEnabled: false, timeoutSeconds: 60, fixRounds: 3 })).status, 200);
+  const accOf = (id: string) => ({ op: "add", kind: "node", item: { id, parentId: id.includes("-") ? id.split("-")[0] : "root", type: id.includes("-") ? "feature" : "module", title: `Düğüm ${id}`, description: "", priority: "medium", status: "planned", acceptance: [`${id} ölçütü`] } });
+  const pid4 = await mkProject("Testli adım", ["t1", "t1-a", "t1-b", "t2", "t2-a", "t2-b"].map(accOf));
+  const repo4 = mkRepo("repo-testli", true);
+  assert.equal((await call("PUT", `/api/projects/${pid4}/workspace`, { path: repo4, testCommand: "node test.mjs", testResultFile: "junit.xml" })).status, 200);
+  const plan4 = (await j<{ stepPlan: any }>(await call("POST", `/api/projects/${pid4}/step-plan`, {}))).stepPlan;
+  const settle = async () => {
+    await waitFor(async () => { const l = await j<{ activeRunId: string | null; activeTestRunId: string | null }>(await call("GET", `/api/projects/${pid4}/runs`)); return !l.activeRunId && !l.activeTestRunId; }, 60000, "zincir bitmedi");
+    return (await j<{ runs: any[] }>(await call("GET", `/api/projects/${pid4}/runs`))).runs; // yeniden eskiye
+  };
+  const head04 = git(repo4, "rev-parse", "HEAD");
+  r = await call("POST", `/api/projects/${pid4}/runs`, { planId: plan4.id });
+  assert.equal(r.status, 201);
+  let runs4 = await settle();
+  assert.equal(runs4.length, 2, "ilk tur + 1 düzeltme turu");
+  assert.equal(runs4[1].round, 1);
+  assert.equal(runs4[0].round, 2);
+  assert.equal(runs4[0].parentRunId, runs4[1].id);
+  assert.equal(runs4[1].latestTest?.status, "failed");
+  assert.equal(runs4[0].latestTest?.status, "passed");
+  for (const x of runs4) { assert.equal(x.planId, plan4.id, "çocuk tur planId'yi devralır"); assert.equal(x.stepIndex, 0); }
+  assert.equal(runs4[0].startCommit, head04);
+  r = await call("POST", `/api/projects/${pid4}/runs/${runs4[0].id}/accept`, {});
+  assert.equal(r.status, 200, await r.clone().text());
+  const acc4 = await j<{ mode: string; stepPlan: any }>(r);
+  assert.equal(acc4.mode, "verified");
+  assert.equal(acc4.stepPlan.currentStep, 1);
+  assert.equal(git(repo4, "log", "-1", "--format=%s"), `Adım 1/${plan4.steps.length}: ${plan4.steps[0].title}`);
+  assert.equal(git(repo4, "status", "--porcelain"), "");
+  const st4 = await statusOf(pid4);
+  for (const n of plan4.steps[0].nodes.filter((x: any) => x.id.startsWith("t"))) assert.equal(st4[n.id], "verified", `${n.id} verified`);
+  const commit4 = git(repo4, "rev-parse", "HEAD");
+  // adım 2: bayrak silinir, yine ilk tur kalır, düzeltme geçer; Geri al tüm turları adımın başlangıcına döndürür
+  fs.rmSync(path.join(repo4, "fixed.flag"), { force: true });
+  r = await call("POST", `/api/projects/${pid4}/runs`, { planId: plan4.id });
+  assert.equal(r.status, 201, await r.clone().text());
+  runs4 = await settle();
+  assert.equal(runs4.length, 4);
+  assert.equal(runs4[0].stepIndex, 1);
+  assert.equal(runs4[0].startCommit, commit4);
+  assert.equal(runs4[1].startCommit, commit4, "başlangıç commit'i ilk turunki");
+  assert.notEqual(git(repo4, "rev-parse", "HEAD"), "");
+  assert.ok(fs.existsSync(path.join(repo4, `adim-${plan4.steps[1].nodes[0].id}.txt`)));
+  r = await call("POST", `/api/projects/${pid4}/runs/${runs4[0].id}/revert`, {});
+  assert.equal(r.status, 200, await r.clone().text());
+  assert.equal(git(repo4, "rev-parse", "HEAD"), commit4);
+  assert.equal(git(repo4, "status", "--porcelain"), "");
+  assert.ok(!fs.existsSync(path.join(repo4, `adim-${plan4.steps[1].nodes[0].id}.txt`)), "adım 2 dosyaları geri alındı");
+  assert.equal((await stepPlan(pid4)).currentStep, 1, "plan adım 2'de kaldı");
+  console.log("PASS: test komutlu adım: ilk tur kaldı -> düzeltme turu geçti (planId/stepIndex devralındı), kabul son turdan, commit + verified; Geri al tüm turları adımın başlangıcına döndürdü");
 
   await llm.close();
 }

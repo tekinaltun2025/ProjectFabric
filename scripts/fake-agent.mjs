@@ -45,9 +45,9 @@ const block = (done) => {
   if (argv.includes("--manual")) body.manual = [{ nodeId: taskIdsOnly()[0], text: "Ekranı gözle kontrol et" }];
   return `<<<PROJE-EVRIM-SONUC\n${JSON.stringify(body)}\nPROJE-EVRIM-SONUC>>>`;
 };
-/** Görev metninde iş olarak geçen (bağlam olmayan) düğüm kimlikleri: "Eklenecek"/"Değişen" bölümleri. */
+/** Görev metninde iş olarak geçen (bağlam olmayan) düğüm kimlikleri: "Eklenecek"/"Değişen"/"Bu adımın düğümleri" bölümleri. */
 function taskIdsOnly() {
-  const m = task.match(/## (?:Eklenecek düğümler|Değişen düğümler)[\s\S]*?(?=\n## |$)/g) ?? [];
+  const m = task.match(/## (?:Eklenecek düğümler|Değişen düğümler|Bu adımın düğümleri)[\s\S]*?(?=\n## |$)/g) ?? [];
   return [...new Set(m.flatMap((sec) => [...sec.matchAll(/^- `([^`]+)` /gm)].map((x) => x[1])))];
 }
 

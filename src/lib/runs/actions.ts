@@ -229,7 +229,8 @@ export async function acceptRun(projectId: string, runId: string, userId: string
     // Sürüm yazıldıysa ve plan arada değişmediyse ucu yeni sürüme taşı; aksi hâlde uç sabit kalır.
     const tip = version && latest.id === plan.tipVersionId ? version.id : plan.tipVersionId;
     const left = step.nodeIds.filter((id) => !ids.includes(id));
-    if (left.length > 0 && !step.title.endsWith("(kalanlar)")) steps.splice(plan.currentStep + 1, 0, { title: `${step.title} (kalanlar)`, nodeIds: left, removedIds: [] });
+    // Kabul edilmeyen düğüm varsa kalanlar adımı HER ZAMAN eklenir; başlığa "(kalanlar)" ikinci kez eklenmez.
+    if (left.length > 0) steps.splice(plan.currentStep + 1, 0, { title: step.title.endsWith("(kalanlar)") ? step.title : `${step.title} (kalanlar)`, nodeIds: left, removedIds: [] });
     const nextStep = plan.currentStep + 1;
     const finished = nextStep >= steps.length;
     getDb().update(schema.stepPlans).set({ stepsJson: JSON.stringify(steps), currentStep: nextStep, tipVersionId: tip, status: finished ? "done" : "active", updatedAt: now() }).where(eq(schema.stepPlans.id, plan.id)).run();
