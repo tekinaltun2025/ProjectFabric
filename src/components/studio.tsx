@@ -17,7 +17,7 @@ import Dashboard from "./dashboard";
 import SettingsModal from "./settings-modal";
 import { BusyText, Button, EmptyState, Field, Input, Modal, Spinner, Textarea } from "./ui";
 
-export type RightTab = "detail" | "analysis" | "suggestions" | "prompt";
+export type RightTab = "detail" | "analysis" | "suggestions" | "prompt" | "code";
 export type BusyState = { action: string; message: string; startedAt: number; stage?: string } | null;
 
 export default function Studio() {
@@ -38,6 +38,8 @@ export default function Studio() {
   const [approvedRemovals, setApprovedRemovals] = useState<string[]>([]);
   // U-01: düğümlerin çalışma kopyası (null = bekleyen düzenleme yok). Yalnız son sürüm düzenlenir.
   const [editNodes, setEditNodes] = useState<StructureNode[] | null>(null);
+  // Faz 4: kodlama çalışırken işlenen düğümler (haritada "yazılıyor" rozeti).
+  const [codingIds, setCodingIds] = useState<string[]>([]);
   const toastTimer = useRef<ReturnType<typeof setTimeout> | null>(null);
 
   const notify = useCallback((kind: "ok" | "err", text: string) => {
@@ -88,6 +90,7 @@ export default function Studio() {
     setVersionNumber(0);
     setSelectedNodeId(null);
     setRightTab("detail");
+    setCodingIds([]);
     refreshProjects(search || undefined);
   }, [refreshProjects, search]);
 
@@ -276,6 +279,24 @@ export default function Studio() {
     });
   };
 
+  const handleCodingNodes = useCallback((ids: string[]) => setCodingIds((prev) => (prev.length === ids.length && prev.every((x, i) => x === ids[i]) ? prev : ids)), []);
+
+  /** "Kabul et" sonrası: yeni sürüm yazıldıysa detay ve liste tazelenir, harita yeni sürüme geçer. */
+  const handleCodeAccepted = async (versionNumber: number | null) => {
+    if (!projectId) return;
+    try {
+      const d = await refreshDetail(projectId);
+      await refreshProjects(search || undefined);
+      if (versionNumber !== null) {
+        setVersionNumber(d.project.currentVersionNumber);
+        setSelectedNodeId(null);
+        notify("ok", `Kabul edildi: tamamlanan düğümler "yapıldı" oldu → v${versionNumber}.`);
+      } else notify("ok", "Kabul edildi; işaretli düğüm olmadığı için yeni sürüm yazılmadı.");
+    } catch (err) {
+      notify("err", err instanceof Error ? err.message : String(err));
+    }
+  };
+
   const handleExport = (id: string) => {
     // Çerezle kimlik doğrulanan düz GET; tarayıcı dosyayı Content-Disposition ile indirir.
     const a = document.createElement("a");
@@ -418,6 +439,7 @@ export default function Studio() {
                 showRemoved={showRemoved}
                 onToggleRemoved={() => setShowRemoved((v) => !v)}
                 selectedNodeId={selectedNodeId}
+                codingIds={codingIds}
                 onSelectNode={(id) => {
                   setSelectedNodeId(id);
                   setRightTab("detail");
@@ -470,6 +492,10 @@ export default function Studio() {
             onSelectNode={setSelectedNodeId}
             onSaveEdit={handleSaveEdit}
             onDiscardEdit={() => setEditNodes(null)}
+            codingActive={codingIds.length > 0}
+            onCodingNodes={handleCodingNodes}
+            onCodeAccepted={handleCodeAccepted}
+            onOpenSettings={() => setSettingsOpen(true)}
           />
         </div>
       </div>

@@ -10,6 +10,13 @@ import type {
   DraftDto,
 } from "./dto";
 import type { PromptFormat, Settings } from "./types";
+import type { AgentConfig } from "./agents/settings";
+import type { DetectResult, PermissionOption, SandboxLevel } from "./agents/types";
+import type { ProfileDto } from "./agents/profiles";
+import type { PreflightResult } from "./agents/preflight";
+import type { RunDto } from "./runs/store";
+import type { WorkspaceDto } from "./runs/actions";
+import type { ChangedFile } from "./runs/git";
 import type { Op } from "./ops";
 import type { ProjectDiff } from "./diff";
 
@@ -28,7 +35,57 @@ async function api<T>(path: string, init?: RequestInit): Promise<T> {
 const post = <T>(path: string, body?: unknown) =>
   api<T>(path, { method: "POST", body: body === undefined ? undefined : JSON.stringify(body) });
 
+/** GET /api/agents: bağdaştırıcı bilgisi + kurulu mu. */
+export interface AgentInfoDto {
+  id: string;
+  label: string;
+  description: string;
+  installHint: string;
+  sandbox: SandboxLevel;
+  sandboxNote: string;
+  permissionOptions: PermissionOption[];
+  verification: { sources: string[]; verifiedAt: string; realRunTested: boolean };
+  supportsCustomModel: boolean;
+  customModelNote: string;
+  detect: DetectResult;
+}
+export type { AgentConfig, ProfileDto, PreflightResult, RunDto, WorkspaceDto, ChangedFile };
+export interface ProfileBody {
+  label: string;
+  baseUrl: string;
+  modelName: string;
+  apiKey: string;
+}
+export interface RunsInfoDto {
+  runs: RunDto[];
+  activeRunId: string | null;
+  busyElsewhere: boolean;
+}
+
 export const clientApi = {
+  // --- Faz 4: kod ajanı, model bağlantıları, çalışma klasörü, çalıştırmalar ---
+  agents: () => api<{ agents: AgentInfoDto[]; config: AgentConfig }>("/api/agents"),
+  saveAgentConfig: (c: AgentConfig) => api<{ config: AgentConfig }>("/api/agents/settings", { method: "PUT", body: JSON.stringify(c) }),
+  listProfiles: () => api<{ profiles: ProfileDto[] }>("/api/agents/profiles"),
+  createProfile: (b: ProfileBody) => post<{ profile: ProfileDto }>("/api/agents/profiles", b),
+  createProfileFromApp: () => post<{ profile: ProfileDto }>("/api/agents/profiles", { fromApp: true }),
+  updateProfile: (id: string, b: ProfileBody) => api<{ profile: ProfileDto }>(`/api/agents/profiles/${id}`, { method: "PUT", body: JSON.stringify(b) }),
+  deleteProfile: (id: string) => api<{ deleted: boolean }>(`/api/agents/profiles/${id}`, { method: "DELETE" }),
+  testProfile: (b: ProfileBody & { id?: string }) => post<PreflightResult>("/api/agents/profiles/test", b),
+  getWorkspace: (pid: string) => api<{ workspace: WorkspaceDto | null }>(`/api/projects/${pid}/workspace`),
+  saveWorkspace: (pid: string, b: { path?: string; agentId?: string | null; modelProfileId?: string | null }) =>
+    api<{ workspace: WorkspaceDto }>(`/api/projects/${pid}/workspace`, { method: "PUT", body: JSON.stringify(b) }),
+  listRuns: (pid: string) => api<RunsInfoDto>(`/api/projects/${pid}/runs`),
+  startRun: (pid: string) => post<{ run: RunDto }>(`/api/projects/${pid}/runs`),
+  stopRun: (pid: string, rid: string) => post<{ run: RunDto }>(`/api/projects/${pid}/runs/${rid}/stop`),
+  runFiles: (pid: string, rid: string) => api<{ files: ChangedFile[] }>(`/api/projects/${pid}/runs/${rid}/files`),
+  runDiff: (pid: string, rid: string, path: string) =>
+    api<{ path: string; diff: string; truncated: boolean }>(`/api/projects/${pid}/runs/${rid}/diff?path=${encodeURIComponent(path)}`),
+  acceptRun: (pid: string, rid: string, nodeIds: string[]) =>
+    post<{ run: RunDto; version: VersionDto | null }>(`/api/projects/${pid}/runs/${rid}/accept`, { nodeIds }),
+  revertRun: (pid: string, rid: string) => post<{ run: RunDto }>(`/api/projects/${pid}/runs/${rid}/revert`),
+  streamUrl: (pid: string, rid: string, offset: number) => `/api/projects/${pid}/runs/${rid}/stream?offset=${offset}`,
+
   listProjects: (q?: string) =>
     api<{ projects: ProjectDto[] }>(`/api/projects${q ? `?q=${encodeURIComponent(q)}` : ""}`),
   createProject: (title: string, description: string) =>

@@ -18,6 +18,7 @@ import {
 import "@xyflow/react/dist/style.css";
 import dagre from "@dagrejs/dagre";
 import { Boxes, Puzzle, Database, Plug, Scale, Monitor } from "lucide-react";
+import { Spinner } from "./ui";
 import type { VersionDto } from "@/lib/dto";
 import type { StructureNode, NodeType } from "@/lib/types";
 import { statusOf, type DiffStatus } from "@/lib/diff";
@@ -40,6 +41,8 @@ type StudioNodeData = {
   snode: StructureNode;
   status: DiffStatus;
   isSelected: boolean;
+  /** Kod ajanı şu an bu düğümü yazıyor (Faz 4). */
+  coding: boolean;
 };
 type StudioFlowNode = Node<StudioNodeData, "studio">;
 
@@ -51,7 +54,7 @@ const DIFF_BORDER: Record<DiffStatus, string> = {
 };
 
 function StudioNode({ data }: NodeProps) {
-  const { snode, status, isSelected } = data as unknown as StudioNodeData;
+  const { snode, status, isSelected, coding } = data as unknown as StudioNodeData;
   const meta = NODE_TYPE_META[snode.type];
   const Icon = TYPE_ICON[snode.type];
   const border = status === "unchanged" ? (isSelected ? "#818cf8" : "#2b3348") : DIFF_BORDER[status];
@@ -76,6 +79,8 @@ function StudioNode({ data }: NodeProps) {
           {status === "added" && <Badge tone="added">+ Yeni</Badge>}
           {status === "modified" && <Badge tone="modified">~ Güncellendi</Badge>}
           {status === "removed" && <Badge tone="removed">- Kaldırıldı</Badge>}
+          {coding && <Badge tone="accent" className="animate-pulse"><Spinner className="h-2.5 w-2.5" /> Yazılıyor</Badge>}
+          {!coding && snode.status === "done" && status !== "removed" && <Badge tone="added">✓ Yapıldı</Badge>}
         </span>
       </div>
       <p className="mt-1 line-clamp-2 text-xs font-semibold leading-snug text-fg">{snode.title}</p>
@@ -95,10 +100,13 @@ interface Props {
   showRemoved: boolean;
   onToggleRemoved: () => void;
   selectedNodeId: string | null;
+  /** Faz 4: kod ajanının o an yazdığı düğüm kimlikleri. */
+  codingIds?: string[];
   onSelectNode: (id: string) => void;
 }
 
 export default function FlowMap(p: Props) {
+  const codingSet = useMemo(() => new Set(p.codingIds ?? []), [p.codingIds]);
   const layout = useMemo(() => {
     const structure = p.version.structure;
     const diff = p.version.diff;
@@ -178,11 +186,11 @@ export default function FlowMap(p: Props) {
         id: snode.id,
         type: "studio",
         position: { x: pos.x - NODE_W / 2, y: pos.y - NODE_H / 2 },
-        data: { snode, status, isSelected: snode.id === p.selectedNodeId },
+        data: { snode, status, isSelected: snode.id === p.selectedNodeId, coding: codingSet.has(snode.id) },
       };
     });
     return { nodes: rfNodes, edges: rfEdges };
-  }, [p.version, p.prevVersion, p.showRemoved, p.selectedNodeId]);
+  }, [p.version, p.prevVersion, p.showRemoved, p.selectedNodeId, codingSet]);
 
   // Kontrollü akış: onNodesChange/onEdgesChange olmadan React Flow düğümleri
   // ölçemez (visibility:hidden kalır, kenarlar çizilmez) — xyflow#4598.

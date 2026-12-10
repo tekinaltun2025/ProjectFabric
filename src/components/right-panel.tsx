@@ -14,6 +14,7 @@ import { formatDate } from "@/lib/client-api";
 import type { BusyState, RightTab } from "./studio";
 import { Badge, BusyText, Button, EmptyState, Input, ScoreBar, Select, Spinner, Textarea } from "./ui";
 import ScoreTrend from "./score-trend";
+import CodePanel from "./code-panel";
 
 interface Props {
   detail: ProjectDetailDto | null;
@@ -50,6 +51,11 @@ interface Props {
   onSelectNode: (id: string | null) => void;
   onSaveEdit: () => void;
   onDiscardEdit: () => void;
+  /** Faz 4: kodlama paneli. codingActive: çalıştırma sürüyor (sekmede nokta). */
+  codingActive: boolean;
+  onCodingNodes: (ids: string[]) => void;
+  onCodeAccepted: (versionNumber: number | null) => void;
+  onOpenSettings: () => void;
 }
 
 const TABS: { id: RightTab; label: string }[] = [
@@ -57,6 +63,7 @@ const TABS: { id: RightTab; label: string }[] = [
   { id: "analysis", label: "Analiz" },
   { id: "suggestions", label: "Öneriler" },
   { id: "prompt", label: "Prompt" },
+  { id: "code", label: "Kodla" },
 ];
 
 export default function RightPanel(p: Props) {
@@ -140,6 +147,7 @@ export default function RightPanel(p: Props) {
             )}
           >
             {t.label}
+            {t.id === "code" && p.codingActive && <span className="ml-1 inline-block h-1.5 w-1.5 animate-pulse rounded-full bg-accent2 align-middle" />}
             {t.id === "suggestions" && pendingCount > 0 && (
               <span className="ml-1 rounded-full bg-accent/20 px-1.5 text-[10px] text-accent2">{pendingCount}</span>
             )}
@@ -172,6 +180,20 @@ export default function RightPanel(p: Props) {
           />
         )}
         {p.tab === "prompt" && <PromptTab detail={p.detail} busy={p.busy} onGenerate={p.onGeneratePrompt} />}
+        {/* Her zaman bağlı kalır: sekme değişse de canlı çıktı akışı ve haritadaki "yazılıyor" rozeti sürer. */}
+        {p.detail && (
+          <div className={p.tab === "code" ? "" : "hidden"}>
+            <CodePanel
+              projectId={p.detail.project.id}
+              nodes={p.latestVersion?.structure.nodes ?? []}
+              visible={p.tab === "code"}
+              onCodingNodes={p.onCodingNodes}
+              onAccepted={p.onCodeAccepted}
+              onOpenSettings={p.onOpenSettings}
+            />
+          </div>
+        )}
+        {p.tab === "code" && !p.detail && <EmptyState title="Önce bir proje açın" />}
       </div>
 
       {p.pendingCount > 0 && (

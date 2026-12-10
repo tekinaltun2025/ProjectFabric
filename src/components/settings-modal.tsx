@@ -8,6 +8,7 @@ import type { Provider, Settings } from "@/lib/types";
 import { PROVIDER_PRESETS } from "@/lib/llm/providers";
 import { clientApi } from "@/lib/client-api";
 import { Button, Field, Input, Modal, Select, Spinner } from "./ui";
+import AgentSettings from "./agent-settings";
 
 export default function SettingsModal({ open, onOpenChange }: { open: boolean; onOpenChange: (v: boolean) => void }) {
   const [form, setForm] = useState<Settings>({ provider: "gemini", baseUrl: PROVIDER_PRESETS.gemini.baseUrl, apiKey: "", modelName: PROVIDER_PRESETS.gemini.defaultModel, temperature: 0.3 });
@@ -18,6 +19,7 @@ export default function SettingsModal({ open, onOpenChange }: { open: boolean; o
   const [testResult, setTestResult] = useState<{ ok: boolean; latencyMs: number; reply?: string; error?: string } | null>(null);
   const [savedFlash, setSavedFlash] = useState(false);
   const [error, setError] = useState<string | null>(null);
+  const [tab, setTab] = useState<"llm" | "agent">("llm");
 
   useEffect(() => {
     if (!open) return;
@@ -70,8 +72,22 @@ export default function SettingsModal({ open, onOpenChange }: { open: boolean; o
   };
 
   return (
-    <Modal open={open} onOpenChange={onOpenChange} title="Yapay Zeka Model Ayarları" wide>
-      {loading ? (
+    <Modal open={open} onOpenChange={onOpenChange} title="Ayarlar" wide>
+      <div className="mb-4 flex border-b border-edge">
+        {([["llm", "Yapay zekâ modeli"], ["agent", "Kod ajanı"]] as const).map(([id, label]) => (
+          <button
+            key={id}
+            type="button"
+            onClick={() => setTab(id)}
+            className={clsx("border-b-2 px-3 py-2 text-xs font-medium transition-colors cursor-pointer", tab === id ? "border-accent text-fg" : "border-transparent text-muted hover:text-fg")}
+          >
+            {label}
+          </button>
+        ))}
+      </div>
+      {tab === "agent" ? (
+        <AgentSettings />
+      ) : loading ? (
         <div className="flex justify-center py-8"><Spinner className="h-6 w-6 text-accent2" /></div>
       ) : (
         <div className="space-y-3">
