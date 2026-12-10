@@ -1,6 +1,6 @@
 "use client";
 
-import { useEffect, useRef, useState, type CSSProperties, type ReactNode } from "react";
+import { useEffect, useLayoutEffect, useRef, useState, type CSSProperties, type ReactNode } from "react";
 import { ListTree, Network, Sparkles } from "lucide-react";
 import clsx from "clsx";
 import type { StudioApi } from "../use-studio";
@@ -51,7 +51,8 @@ export default function PlanPage({ s, switcher, idea, setIdea }: { s: StudioApi;
   const floating = view === "map" || !mapVersion;
 
   // Fikir kutusunun (ya da bekleme / soru satırının) yüksekliği: harita sığdırması, alttaki geçiş bandı ve gezinme düğmeleri bu paya göre durur.
-  useEffect(() => {
+  // Boyamadan önce ölçülür (layout effect): düğmeler ve bant sonradan yer değiştirmez.
+  useLayoutEffect(() => {
     const el = dockRef.current;
     if (!el || !dockVisible) {
       setDockH(0);

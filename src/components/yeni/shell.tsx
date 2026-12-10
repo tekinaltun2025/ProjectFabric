@@ -7,7 +7,7 @@ import clsx from "clsx";
 import type { ProjectDto } from "@/lib/dto";
 import type { ConfirmKind, StudioApi } from "../use-studio";
 import { Menu, MenuItem } from "./menu";
-import { Button, Field, Input, Modal, Textarea, Toast } from "./ui";
+import { Button, Field, Input, Modal, Spinner, Textarea, Toast } from "./ui";
 import HomePage from "./home";
 import PlanPage from "./plan";
 import HistoryPage from "./history";
@@ -41,9 +41,12 @@ export default function YeniShell({ s }: { s: StudioApi }) {
   const [renaming, setRenaming] = useState<ProjectDto | null>(null);
   const [confirmReq, setConfirmReq] = useState<{ message: string; kind: ConfirmKind; resolve: (v: boolean) => void } | null>(null);
   const [projectsLoaded, setProjectsLoaded] = useState(false);
+  // Proje açılırken (yükleme sürerken) proje düzeni hemen kurulur: sekmeler ve üst çubuk, veri gelince yer değiştirmez.
+  const [opening, setOpening] = useState<{ title: string } | null>(null);
+  const hasProject = !!projectId || !!opening;
 
   // Proje yokken yalnız proje dışı bölümler geçerli.
-  const current: Section = !projectId && PROJECT_SECTIONS.includes(section) ? "home" : section;
+  const current: Section = !hasProject && PROJECT_SECTIONS.includes(section) ? "home" : section;
 
   const go = useCallback(
     (next: Section) => {
@@ -75,8 +78,13 @@ export default function YeniShell({ s }: { s: StudioApi }) {
   }, [draftId, projectId]);
 
   const openProject = async (id: string) => {
-    await s.openProject(id);
     setSection("plan");
+    setOpening({ title: projects.find((p) => p.id === id)?.title ?? "" });
+    try {
+      await s.openProject(id);
+    } finally {
+      setOpening(null);
+    }
   };
   const closeProject = () => {
     s.handleCloseProject();
@@ -97,7 +105,7 @@ export default function YeniShell({ s }: { s: StudioApi }) {
       panelClassName="w-[300px] max-[899px]:w-[min(92vw,320px)]"
       label={
         <>
-          <span className="min-w-0 flex-1 truncate">{detail?.project.title ?? "Projeler"}</span>
+          <span className="min-w-0 flex-1 truncate">{detail?.project.title ?? opening?.title ?? "Projeler"}</span>
           <ChevronDown aria-hidden className="h-4 w-4 shrink-0 text-muted" />
         </>
       }
@@ -139,7 +147,7 @@ export default function YeniShell({ s }: { s: StudioApi }) {
 
   const pageMobileTop = (
     <header className="flex h-14 shrink-0 items-center border-b border-edge bg-panel px-2 min-[900px]:hidden">
-      {projectId ? <div className="min-w-0 flex-1">{switcher}</div> : <p className="px-3 text-base font-bold">Proje Evrim Stüdyosu</p>}
+      {hasProject ? <div className="min-w-0 flex-1">{switcher}</div> : <p className="px-3 text-base font-bold">Proje Evrim Stüdyosu</p>}
     </header>
   );
 
@@ -148,7 +156,17 @@ export default function YeniShell({ s }: { s: StudioApi }) {
       case "code":
         return null;
       case "plan":
-        return detail ? <PlanPage s={s} switcher={switcher} idea={idea} setIdea={setIdea} /> : null;
+        return detail ? (
+          <PlanPage s={s} switcher={switcher} idea={idea} setIdea={setIdea} />
+        ) : (
+            <div className="flex h-full min-h-0 flex-col">
+              <header className="flex h-16 shrink-0 items-center gap-3 border-b border-edge px-4 min-[900px]:px-8">
+                <div className="min-w-0 flex-1 min-[900px]:hidden">{switcher}</div>
+                <h1 className="hidden text-xl font-bold leading-7 min-[900px]:block">Plan</h1>
+              </header>
+              <div className="flex flex-1 items-center justify-center text-muted"><Spinner className="h-6 w-6" /></div>
+            </div>
+          );
       case "history":
         return <HistoryPage versions={s.versions} hasDraft={!!s.draft} busy={!!s.busy} onOpen={(n) => { s.setVersionNumber(n); setSection("plan"); }} onRevert={s.handleRevert} />;
       case "analysis":
@@ -184,7 +202,7 @@ export default function YeniShell({ s }: { s: StudioApi }) {
       <aside className="hidden w-[232px] shrink-0 flex-col border-r border-edge bg-panel min-[900px]:flex">
         <div className="p-3">{switcher}</div>
         <nav aria-label="Bölümler" className="min-h-0 flex-1 space-y-1 overflow-y-auto px-3 py-1">
-          {projectId ? (
+          {hasProject ? (
             NAV.map((n) =>
               navItem(
                 n.id,
@@ -223,7 +241,7 @@ export default function YeniShell({ s }: { s: StudioApi }) {
         </main>
 
         <nav aria-label="Ana gezinme" className="flex shrink-0 border-t border-edge bg-panel pb-[env(safe-area-inset-bottom)] min-[900px]:hidden">
-          {projectId ? (
+          {hasProject ? (
             <>
               {TABS.map((id) => {
                 const item = NAV.find((n) => n.id === id)!;
@@ -240,7 +258,7 @@ export default function YeniShell({ s }: { s: StudioApi }) {
         </nav>
       </div>
 
-      <Toast toast={toast} />
+      <Toast toast={toast} top={current !== "plan"} />
 
       <NewProjectDialog
         open={s.newProjectOpen}

@@ -211,10 +211,11 @@ export function BusyLine({ message, startedAt, stage }: { message: string; start
   );
 }
 
-export function Toast({ toast }: { toast: { kind: "ok" | "err"; text: string } | null }) {
+/** Plan'da fikir kutusunun üstünde (altta); öteki bölümlerde üstte durur ki alttaki şerit ve düğmelerin üstüne binmesin. */
+export function Toast({ toast, top = false }: { toast: { kind: "ok" | "err"; text: string } | null; top?: boolean }) {
   if (!toast) return null;
   return (
-    <div className="pointer-events-none fixed inset-x-4 bottom-[calc(env(safe-area-inset-bottom)+136px)] z-50 flex justify-center min-[900px]:bottom-32">
+    <div className={clsx("pointer-events-none fixed inset-x-4 z-50 flex justify-center", top ? "top-4" : "bottom-[calc(env(safe-area-inset-bottom)+136px)] min-[900px]:bottom-32")}>
       <div
         role={toast.kind === "err" ? "alert" : "status"}
         className={clsx(
@@ -233,7 +234,7 @@ export function Toast({ toast }: { toast: { kind: "ok" | "err"; text: string } |
 export function Fold({ title, count, children, defaultOpen }: { title: string; count?: number; children: ReactNode; defaultOpen?: boolean }) {
   return (
     <details className="group" open={defaultOpen}>
-      <summary className="flex min-h-11 cursor-pointer list-none items-center gap-2 text-base font-semibold text-fg [&::-webkit-details-marker]:hidden">
+      <summary className="flex min-h-11 cursor-pointer list-none items-center gap-2 rounded-[10px] text-base font-semibold text-fg transition-colors hover:text-accent2 [&::-webkit-details-marker]:hidden">
         <ChevronDown aria-hidden className="h-4 w-4 -rotate-90 text-muted transition-transform group-open:rotate-0" />
         {title}
         {count !== undefined && <span className="text-sm font-normal text-muted">({count})</span>}

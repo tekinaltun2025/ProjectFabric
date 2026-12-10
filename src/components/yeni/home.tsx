@@ -34,7 +34,7 @@ export default function HomePage({
       <PageHeader title="Projelerin" actions={projects.length > 0 ? <Button variant="primary" onClick={onNew}>Yeni proje</Button> : undefined} />
       {loading && projects.length === 0 ? (
         <div className="space-y-4" aria-hidden>
-          {[0, 1, 2].map((i) => <div key={i} className="h-[132px] rounded-[14px] border border-edge bg-panel" />)}
+          {[0, 1, 2].map((i) => <div key={i} className="h-36 rounded-[14px] border border-edge bg-panel max-[899px]:h-40" />)}
         </div>
       ) : projects.length === 0 ? (
         <Empty icon={<FolderKanban className="h-10 w-10" />} title="İlk projeni oluştur" hint="Bir fikirle başla. Model sorular sorar, planın sürüm sürüm büyür." action={<Button variant="primary" onClick={onNew}>Yeni proje</Button>} />
