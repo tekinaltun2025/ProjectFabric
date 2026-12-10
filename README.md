@@ -42,6 +42,20 @@ An AI-powered studio where you grow your ideas piece by piece over time and inst
 - **Google Sign-In & per-user cloud save:** Sign in with Google (Auth.js / NextAuth v5); projects and settings are scoped to your account (`userId`). Login is required everywhere: the main way in is the local password (`npm run auth:set-password`), which maps to `userId="local"` so existing data stays visible. Google is optional and limited to `AUTH_GOOGLE_ALLOWED_EMAILS`.
 - **Zod validation + repair:** If malformed JSON arrives, the error is fed back to the model and retried up to 2 times; the structure is then normalized (root node, dangling-edge cleanup).
 
+### Newer features (draft, editing, coding agent, tests)
+
+> **Not tried with real tools yet.** The coding-agent, free-path and test-phase features were only exercised with a fake agent script and a fake LLM server (`npm test`). They have not been run against a real coding agent or a real LLM provider.
+
+- **Draft & preview:** An addition (or "apply suggestions") no longer writes a version directly. It produces a **draft**; the map shows the diff and you press **Kabul et** (accept) or **Reddet** (reject). Removals proposed by the model are off by default (a checkbox per removal). On an old version, **Bu sürüme dön** copies that version as a new one.
+- **Manual editing:** Edit nodes, edges and the overview by hand; the change becomes a new version with no LLM call.
+- **Acceptance criteria:** The model adds at least 2 testable criteria to every new `feature`, `rule` or `screen`. If it leaves them out it gets one repair round; after that the node is accepted without criteria and its detail shows "Ölçüt yok" (no criteria).
+- **Delta prompt ("Fark promptu"):** A prompt that describes only what changed between two versions (added / changed / removed), for coding tools that already have the earlier code.
+- **Export / import:** Download a project as one JSON file (no API keys inside). Importing adds a **new** project titled "… (içe aktarıldı)"; the existing ones never change. Size limit: 20 MB.
+- **Kodla (coding agent):** Pick a project folder (a git repo with a clean working tree) and an agent (Claude Code by default; Codex CLI, Gemini CLI, Aider or a custom command). The app turns the changes since the last coded version into a task, runs the agent in the background with live output, and lists the changed files. **Kabul et** records the result as a new version; **Geri al** resets the folder to its starting commit. The agent runs under your account and quota, with a memory limit and a time limit.
+- **Free coding path:** For agents that accept a custom model (Aider, custom command) you can add a local or self-hosted OpenAI-compatible connection (LM Studio, Ollama, your own URL). The model must support tool calling; the connection test checks this.
+- **Test phase:** Set a test command (and optionally a JUnit XML path). After the agent finishes the app runs the tests itself; the result comes only from the exit code. On failure it starts up to 3 fix rounds (adjustable). A node becomes **Doğrulandı** (verified) only if the tests passed, the node has at least one criterion and all its manual checks are ticked; otherwise it stays "done" and the reason is shown. Later failing tests mark verified nodes as "bozuldu" (broken).
+- **Backup & safe shutdown:** `npm run db:backup` plus a daily `systemd --user` timer. On SIGTERM/SIGINT the server stops the running agent, folds the WAL file into the database and exits within 3 seconds, even with open live streams.
+
 ### Tech Stack
 
 Next.js 15 (App Router) · React 19 · TypeScript · Tailwind CSS 4 · Radix UI · React Flow (`@xyflow/react`) + Dagre · SQLite (`better-sqlite3`) + Drizzle ORM · Auth.js (NextAuth v5) · Zod
@@ -96,14 +110,15 @@ The **Google ile Giriş** button activates automatically. Without these values G
 ### Quick Verification
 
 ```bash
-npm run test:diff   # deterministic diff engine unit tests (no LLM required)
+npm test            # all test files (scripts/test-*.ts); temporary database, fake LLM on :3101, app on :3100; no real LLM or agent
+npm run test:diff   # only the deterministic diff engine tests
 ```
 
 ### API Endpoints
 
 | Method | Path | Purpose |
 |---|---|---|
-| GET/POST | `/api/projects` | List / create project |
+| GET/POST | `/api/projects` | List / create project (every API path except `/api/auth/*` requires a session: 401 otherwise) |
 | GET/PATCH/DELETE | `/api/projects/[id]` | Detail (versions+analysis+suggestions+prompt) / rename / delete |
 | POST | `/api/projects/[id]/iterate` | New addition → LLM → new version + diff (direct, no clarify) |
 | GET/POST | `/api/projects/[id]/clarify` | Active clarify session / start a question round for a new addition |
@@ -112,11 +127,25 @@ npm run test:diff   # deterministic diff engine unit tests (no LLM required)
 | DELETE | `/api/projects/[id]/clarify/[sid]` | **"Cancel"** → abort session (no version created) |
 | POST | `/api/projects/[id]/analyze` | Maturity analysis (record tied to a version) |
 | POST | `/api/projects/[id]/suggest` | Categorized suggestions |
-| POST | `/api/projects/[id]/suggestions/[sid]` | `{action:"apply"}` → new version; `{action:"dismiss"}` |
-| PATCH | `/api/projects/[id]/suggestions/[sid]` | Update status (`pending/applied/dismissed`) |
-| POST | `/api/projects/[id]/generate-prompt` | `{format:"master"\|"phased"\|"docs"}` |
+| POST | `/api/projects/[id]/suggestions/[sid]` | "Add to Project": suggestion → draft |
+| PATCH | `/api/projects/[id]/suggestions/[sid]` | `{status:"dismissed"\|"pending"}` — reject / undo |
+| POST | `/api/projects/[id]/suggestions/batch` | Selected suggestions → one draft |
+| POST | `/api/projects/[id]/generate-prompt` | `{format:"master"\|"phased"\|"docs"\|"all"\|"delta"}` |
 | GET | `/api/projects/[id]/diff?from=1&to=3` | Deterministic diff between two versions |
-| GET | `/api/projects/[id]/versions` | Version list |
+| DELETE | `/api/projects/[id]/draft` | Reject the pending draft |
+| POST | `/api/projects/[id]/draft/accept` | Accept the draft → new version |
+| POST | `/api/projects/[id]/edit` | Manual edit → new version (no LLM) |
+| POST | `/api/projects/[id]/revert` | Copy an old version as a new one |
+| GET | `/api/projects/[id]/export` | Download the project as JSON |
+| POST | `/api/projects/import` | Add an exported file as a new project |
+| GET/PUT/DELETE | `/api/projects/[id]/workspace` | Coding folder, test command |
+| GET/POST | `/api/projects/[id]/runs` | Agent runs: list / start |
+| GET/POST | `/api/projects/[id]/runs/[rid]/…` | Run detail, `stream` (live output), `files`, `diff`, `stop`, `accept`, `revert` |
+| GET/POST | `/api/projects/[id]/tests` | Test runs: list / start (`tests/[tid]/stream`, `stop`) |
+| GET/PATCH | `/api/projects/[id]/manual-checks` | Manual test items / tick |
+| GET | `/api/projects/[id]/progress` | Stage of the running job |
+| GET/PUT | `/api/agents`, `/api/agents/settings` | Agent list / agent settings |
+| GET/POST/PUT/DELETE | `/api/agents/profiles` | Model connections for the free coding path |
 | GET/PUT | `/api/settings` | Settings (per-user; API key returned masked) |
 | POST | `/api/settings/test` | Connection test |
 | GET/POST | `/api/auth/[...nextauth]` | Auth.js (NextAuth v5) Google sign-in / callback / session |
@@ -168,6 +197,20 @@ Fikirlerinizi zaman içinde parça parça büyütebildiğiniz, her eklemede proj
 - **Sağlayıcı ön ayarları + model seçimi:** Ayarlar Base URL'i otomatik doldurur; OpenAI, Gemini, Anthropic + özel Base URL (Ollama, llama.cpp, LM Studio) için tek tıkla model chip'leri sunar. API anahtarları yalnızca sunucuda saklanır, istemciye asla gönderilmez.
 - **Giriş ve kullanıcı bazlı kayıt:** Giriş her yerde zorunludur. Ana yol yerel paroladır (`npm run auth:set-password`); `userId="local"` kimliğini verir, mevcut veriler aynen görünür. Google (Auth.js / NextAuth v5) isteğe bağlıdır ve yalnız `AUTH_GOOGLE_ALLOWED_EMAILS` listesindeki adresleri kabul eder.
 - **Zod doğrulama + onarım:** Bozuk JSON gelirse hata modele geri verilip en fazla 2 kez yeniden denenir; ardından yapı normalize edilir (kök düğüm, sarkan kenar temizliği).
+
+### Yeni özellikler (taslak, düzenleme, kod ajanı, testler)
+
+> **Gerçek araçlarla denenmedi.** Kod ajanı, ücretsiz yol ve test aşaması yalnız sahte bir ajan betiği ve sahte bir LLM sunucusuyla (`npm test`) denendi. Gerçek bir kod ajanı ya da gerçek bir LLM sağlayıcısıyla çalıştırılmadı.
+
+- **Taslak ve önizleme:** Ekleme (ya da "önerileri uygula") artık doğrudan sürüm yazmaz. Bir **taslak** üretir; harita farkı gösterir, **Kabul et** ya da **Reddet** dersiniz. Modelin önerdiği silmeler varsayılan olarak uygulanmaz (her silme için onay kutusu). Eski bir sürümde **Bu sürüme dön**, o sürümü yeni bir sürüm olarak kopyalar.
+- **Elle düzenleme:** Düğümleri, kenarları ve özeti elle düzenlersiniz; değişiklik LLM çağrısı olmadan yeni sürüm olur.
+- **Kabul ölçütleri:** Model her yeni `feature`, `rule` ve `screen` düğümüne en az 2 sınanabilir ölçüt ekler. Eksik bırakırsa tek bir onarım turu yapılır; hâlâ eksikse düğüm ölçütsüz kabul edilir ve detayında "Ölçüt yok" notu görünür.
+- **Fark promptu:** İki sürüm arasında yalnız ne değiştiğini (eklenen / değişen / kaldırılan) anlatan prompt; önceki kodu zaten bilen kodlama araçları için.
+- **Dışa / içe aktarma:** Proje tek bir JSON dosyası olarak iner (içinde API anahtarı yoktur). İçe aktarma **yeni** bir proje ekler, başlığı "… (içe aktarıldı)" olur; mevcut projeler değişmez. Boyut sınırı 20 MB.
+- **Kodla (kod ajanı):** Bir proje klasörü (temiz çalışma ağacı olan git deposu) ve bir ajan seçersiniz (varsayılan Claude Code; Codex CLI, Gemini CLI, Aider ya da özel komut). Uygulama, son kodlanan sürümden bu yana olan değişiklikleri göreve çevirir, ajanı arka planda canlı çıktıyla çalıştırır ve değişen dosyaları listeler. **Kabul et** sonucu yeni sürüm olarak kaydeder; **Geri al** klasörü başlangıç commit'ine döndürür. Ajan sizin hesabınızla ve kotanızla çalışır; bellek ve süre sınırı vardır.
+- **Ücretsiz kodlama yolu:** Özel model kabul eden ajanlar (Aider, özel komut) için yerel ya da kendi adresinizdeki OpenAI uyumlu bir bağlantı (LM Studio, Ollama) ekleyebilirsiniz. Modelin araç çağırmayı (tool calling) desteklemesi gerekir; bağlantı testi bunu denetler.
+- **Test aşaması:** Bir test komutu (isteğe bağlı JUnit XML yolu) tanımlarsınız. Ajan bitince uygulama testleri kendisi çalıştırır; sonuç yalnız çıkış kodundan alınır. Testler kalırsa en çok 3 (ayarlanabilir) düzeltme turu başlar. Bir düğüm **Doğrulandı** olması için testlerin geçmesi, düğümün en az bir ölçütü olması ve elle test maddelerinin hepsinin işaretli olması gerekir; aksi hâlde "Tamamlandı" kalır ve nedeni gösterilir. Sonradan kalan testler doğrulanmış düğümleri "bozuldu" diye işaretler.
+- **Yedekleme ve güvenli kapanış:** `npm run db:backup` ve günlük `systemd --user` zamanlayıcısı. SIGTERM/SIGINT gelince sunucu çalışan ajanı durdurur, WAL dosyasını veritabanına işler ve açık canlı akışlar olsa bile 3 saniye içinde çıkar.
 
 ### Teknoloji
 
@@ -223,14 +266,15 @@ Projeler ve ayarlar Google hesabınıza kaydedilebilir. OAuth'u bir kez yapılan
 ### Hızlı Doğrulama
 
 ```bash
-npm run test:diff   # deterministik diff motoru birim testleri (LLM gerektirmez)
+npm test            # tüm test dosyaları (scripts/test-*.ts); geçici veritabanı, sahte LLM :3101, uygulama :3100; gerçek LLM ya da ajan yok
+npm run test:diff   # yalnız deterministik diff motoru testleri
 ```
 
 ### API Uçları
 
 | Metod | Yol | İşlev |
 |---|---|---|
-| GET/POST | `/api/projects` | Liste / yeni proje |
+| GET/POST | `/api/projects` | Liste / yeni proje (`/api/auth/*` dışındaki her uç oturum ister: yoksa 401) |
 | GET/PATCH/DELETE | `/api/projects/[id]` | Detay (versiyon+analiz+öneri+prompt) / yeniden adlandır / sil |
 | POST | `/api/projects/[id]/iterate` | Yeni ekleme → LLM → yeni versiyon + diff (doğrudan; netleştirmesiz) |
 | GET/POST | `/api/projects/[id]/clarify` | Aktif netleştirme oturumu / yeni ekleme için soru turu başlat |
@@ -239,11 +283,25 @@ npm run test:diff   # deterministik diff motoru birim testleri (LLM gerektirmez)
 | DELETE | `/api/projects/[id]/clarify/[sid]` | **"Vazgeç"** → oturumu iptal et (versiyon oluşmaz) |
 | POST | `/api/projects/[id]/analyze` | Olgunluk analizi (versiyona bağlı kayıt) |
 | POST | `/api/projects/[id]/suggest` | Kategorize öneriler |
-| POST | `/api/projects/[id]/suggestions/[sid]` | `{action:"apply"}` → yeni versiyon; `{action:"dismiss"}` |
-| PATCH | `/api/projects/[id]/suggestions/[sid]` | Durum güncelle (`pending/applied/dismissed`) |
-| POST | `/api/projects/[id]/generate-prompt` | `{format:"master"\|"phased"\|"docs"}` |
+| POST | `/api/projects/[id]/suggestions/[sid]` | "Projeye Ekle": öneri → taslak |
+| PATCH | `/api/projects/[id]/suggestions/[sid]` | `{status:"dismissed"\|"pending"}` — reddet / geri al |
+| POST | `/api/projects/[id]/suggestions/batch` | Seçilen öneriler → tek taslak |
+| POST | `/api/projects/[id]/generate-prompt` | `{format:"master"\|"phased"\|"docs"\|"all"\|"delta"}` |
 | GET | `/api/projects/[id]/diff?from=1&to=3` | İki versiyon arası deterministik diff |
-| GET | `/api/projects/[id]/versions` | Versiyon listesi |
+| DELETE | `/api/projects/[id]/draft` | Bekleyen taslağı reddet |
+| POST | `/api/projects/[id]/draft/accept` | Taslağı kabul et → yeni versiyon |
+| POST | `/api/projects/[id]/edit` | Elle düzenleme → yeni versiyon (LLM yok) |
+| POST | `/api/projects/[id]/revert` | Eski versiyonu yeni versiyon olarak kopyala |
+| GET | `/api/projects/[id]/export` | Projeyi JSON olarak indir |
+| POST | `/api/projects/import` | Dışa aktarılmış dosyayı yeni proje olarak ekle |
+| GET/PUT/DELETE | `/api/projects/[id]/workspace` | Kodlama klasörü, test komutu |
+| GET/POST | `/api/projects/[id]/runs` | Ajan çalıştırmaları: liste / başlat |
+| GET/POST | `/api/projects/[id]/runs/[rid]/…` | Çalıştırma detayı, `stream` (canlı çıktı), `files`, `diff`, `stop`, `accept`, `revert` |
+| GET/POST | `/api/projects/[id]/tests` | Test çalıştırmaları: liste / başlat (`tests/[tid]/stream`, `stop`) |
+| GET/PATCH | `/api/projects/[id]/manual-checks` | Elle test maddeleri / işaretle |
+| GET | `/api/projects/[id]/progress` | Süren işin aşaması |
+| GET/PUT | `/api/agents`, `/api/agents/settings` | Ajan listesi / ajan ayarları |
+| GET/POST/PUT/DELETE | `/api/agents/profiles` | Ücretsiz kodlama yolu için model bağlantıları |
 | GET/PUT | `/api/settings` | Ayarlar (kullanıcı bazlı; API key maskeli döner) |
 | POST | `/api/settings/test` | Bağlantı testi |
 | GET/POST | `/api/auth/[...nextauth]` | Auth.js (NextAuth v5) Google girişi / callback / oturum |
