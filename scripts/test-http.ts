@@ -181,7 +181,22 @@ async function main() {
   assert.ok(owners.some((o: any) => o.user_id === "local" && o.c === 3) && owners.length === 1, "projects.user_id değişmemeli");
   console.log("PASS G-02: projects.user_id değerleri değişmedi");
 
-  // G06-HTTP
+  // --- G-06: proje başına tek üretim isteği (HTTP) ---
+  r = await jpost("/api/projects", { title: "Kilit testi" }, cookie);
+  const pid = ((await r.json()) as { project: { id: string } }).project.id;
+  llm.setScenario("valid", 900);
+  const slow = jpost(`/api/projects/${pid}/iterate`, { userInput: "birinci" }, cookie);
+  await new Promise((res) => setTimeout(res, 200));
+  const t0 = Date.now();
+  const second = await jpost(`/api/projects/${pid}/iterate`, { userInput: "ikinci" }, cookie);
+  assert.equal(second.status, 409);
+  assert.ok(Date.now() - t0 < 500, "409 hemen dönmeli");
+  assert.equal((await slow).status, 201);
+  llm.setScenario("valid", 0);
+  r = await jpost(`/api/projects/${pid}/iterate`, { userInput: "üçüncü" }, cookie);
+  assert.equal(r.status, 201);
+  assert.equal(((await r.json()) as { version: { versionNumber: number } }).version.versionNumber, 2);
+  console.log("PASS G-06: eşzamanlı ikinci iterate HTTP 409 (hemen), sonrası 201");
 
   // --- G-04: SIGTERM'de WAL checkpoint ---
   const wal = `${dbPath}-wal`;

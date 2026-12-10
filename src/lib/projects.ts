@@ -1,5 +1,5 @@
-import { and, desc, eq, inArray } from "drizzle-orm";
-import { getDb, schema } from "./db";
+import { and, desc, eq, inArray, sql } from "drizzle-orm";
+import { getDb, schema, type Db } from "./db";
 import { computeProjectDiff } from "./diff";
 import {
   emptyStructure,
@@ -20,7 +20,7 @@ import {
   buildSuggestMessages,
   buildPromptMessages,
 } from "./llm/prompts";
-import { newId, now } from "./api-utils";
+import { ApiError, newId, now } from "./api-utils";
 import { getActiveClarify } from "./clarify-store";
 import { FORMAT_LABEL } from "./node-meta";
 import type {
@@ -33,6 +33,24 @@ import type {
 } from "./dto";
 
 const iso = (ms: number) => new Date(ms).toISOString();
+
+type Tx = Parameters<Parameters<Db["transaction"]>[0]>[0];
+
+/**
+ * Proje başına aynı anda tek üretim (LLM) isteği: bellek içi kilit. Kilit doluyken gelen
+ * ikinci istek beklemeden 409 alır. Süreç yeniden başlayınca kilitler kendiliğinden temizlenir.
+ */
+const globalLocks = globalThis as unknown as { __projectLocks?: Set<string> };
+export async function withProjectLock<T>(projectId: string, fn: () => Promise<T>): Promise<T> {
+  const locks = (globalLocks.__projectLocks ??= new Set());
+  if (locks.has(projectId)) throw new ApiError("Bu proje için başka bir üretim işlemi sürüyor. Bitmesini bekleyin.", 409);
+  locks.add(projectId);
+  try {
+    return await fn();
+  } finally {
+    locks.delete(projectId);
+  }
+}
 
 function requireModel(userId: string = GUEST_USER_ID) {
   const cfg = getSettings(userId);
@@ -207,8 +225,21 @@ export function getProjectDetail(id: string, userId: string = GUEST_USER_ID): Pr
   return { project: projectDto(p), versions, analyses, suggestions, prompts, clarify: getActiveClarify(id) };
 }
 
-/** Çekirdek akış: yeni ekleme -> LLM -> Zod doğrulama -> deterministik diff -> yeni versiyon. */
-export async function iterateProject(projectId: string, userInput: string, userId: string = GUEST_USER_ID): Promise<VersionDto> {
+/**
+ * Çekirdek akış: yeni ekleme -> LLM -> Zod doğrulama -> deterministik diff -> yeni versiyon.
+ * `onCommit`, sürümü yazan transaction'ın içinde çalışır (örn. önerinin "uygulandı" işareti):
+ * sürüm ile bu güncelleme ya birlikte yazılır ya hiç yazılmaz.
+ */
+export function iterateProject(
+  projectId: string,
+  userInput: string,
+  userId: string = GUEST_USER_ID,
+  onCommit?: (tx: Tx) => void
+): Promise<VersionDto> {
+  return withProjectLock(projectId, () => iterateUnlocked(projectId, userInput, userId, onCommit));
+}
+
+async function iterateUnlocked(projectId: string, userInput: string, userId: string, onCommit?: (tx: Tx) => void): Promise<VersionDto> {
   const db = getDb();
   const p = getProjectRow(projectId, userId);
   const input = userInput.trim();
@@ -229,26 +260,41 @@ export async function iterateProject(projectId: string, userInput: string, userI
 
   const structure = normalizeStructure(result.structure, p.title);
   const diff = computeProjectDiff(prevStructure, structure);
-  const versionNumber = p.currentVersionNumber + 1;
-  const row = {
-    id: newId(),
-    projectId,
-    versionNumber,
-    userInput: input,
-    structureJson: JSON.stringify(structure),
-    diffJson: JSON.stringify(diff),
-    changeSummary: result.changeSummary,
-    createdAt: now(),
-  };
-  db.insert(schema.projectVersions).values(row).run();
-  db.update(schema.projects)
-    .set({ currentVersionNumber: versionNumber, updatedAt: now() })
-    .where(eq(schema.projects.id, projectId))
-    .run();
+  // Numara LLM çağrısından SONRA, tek transaction içinde hesaplanır (sayaç geride kalsa da doğru çıkar).
+  const row = db.transaction((tx) => {
+    const max = tx
+      .select({ m: sql<number>`coalesce(max(${schema.projectVersions.versionNumber}), 0)` })
+      .from(schema.projectVersions)
+      .where(eq(schema.projectVersions.projectId, projectId))
+      .get();
+    const versionNumber = (max?.m ?? 0) + 1;
+    const v = {
+      id: newId(),
+      projectId,
+      versionNumber,
+      userInput: input,
+      structureJson: JSON.stringify(structure),
+      diffJson: JSON.stringify(diff),
+      changeSummary: result.changeSummary,
+      createdAt: now(),
+    };
+    tx.insert(schema.projectVersions).values(v).run();
+    const upd = tx
+      .update(schema.projects)
+      .set({ currentVersionNumber: versionNumber, updatedAt: now() })
+      .where(eq(schema.projects.id, projectId))
+      .run();
+    if (upd.changes === 0) throw new LlmError("Proje bulunamadı.", 404);
+    onCommit?.(tx);
+    return v;
+  });
   return versionDto(row);
 }
 
-export async function analyzeProject(projectId: string, userId: string = GUEST_USER_ID): Promise<AnalysisDto> {
+export const analyzeProject = (projectId: string, userId: string = GUEST_USER_ID) =>
+  withProjectLock(projectId, () => analyzeUnlocked(projectId, userId));
+
+async function analyzeUnlocked(projectId: string, userId: string): Promise<AnalysisDto> {
   const db = getDb();
   const p = getProjectRow(projectId, userId);
   const latest = getLatestVersion(projectId);
@@ -279,7 +325,10 @@ export async function analyzeProject(projectId: string, userId: string = GUEST_U
   };
 }
 
-export async function suggestProject(projectId: string, userId: string = GUEST_USER_ID): Promise<SuggestionDto[]> {
+export const suggestProject = (projectId: string, userId: string = GUEST_USER_ID) =>
+  withProjectLock(projectId, () => suggestUnlocked(projectId, userId));
+
+async function suggestUnlocked(projectId: string, userId: string): Promise<SuggestionDto[]> {
   const db = getDb();
   const p = getProjectRow(projectId, userId);
   const latest = getLatestVersion(projectId);
@@ -331,16 +380,9 @@ export async function applySuggestion(projectId: string, suggestionId: string, u
     .get();
   if (!s) throw new LlmError("Öneri bulunamadı.", 404);
   if (s.status === "applied") throw new LlmError("Bu öneri zaten uygulanmış.");
-  const version = await iterateProject(
-    projectId,
-    `[Otomatik öneri] ${s.title}\n${s.description}`,
-    userId
-  );
-  db.update(schema.aiSuggestions)
-    .set({ status: "applied" })
-    .where(eq(schema.aiSuggestions.id, suggestionId))
-    .run();
-  return version;
+  return iterateProject(projectId, `[Otomatik öneri] ${s.title}\n${s.description}`, userId, (tx) => {
+    tx.update(schema.aiSuggestions).set({ status: "applied" }).where(eq(schema.aiSuggestions.id, suggestionId)).run();
+  });
 }
 
 /** Toplu uygulama: seçilen bekleyen önerileri TEK iterasyonda tek yeni versiyona işler. */
@@ -363,12 +405,12 @@ export async function applySuggestions(
   const input =
     "[Otomatik öneriler — toplu uygulama]\n" +
     pending.map((s, i) => `${i + 1}. ${s.title}\n${s.description}`).join("\n\n");
-  const version = await iterateProject(projectId, input, userId);
-  db.update(schema.aiSuggestions)
-    .set({ status: "applied" })
-    .where(inArray(schema.aiSuggestions.id, pending.map((s) => s.id)))
-    .run();
-  return version;
+  return iterateProject(projectId, input, userId, (tx) => {
+    tx.update(schema.aiSuggestions)
+      .set({ status: "applied" })
+      .where(inArray(schema.aiSuggestions.id, pending.map((s) => s.id)))
+      .run();
+  });
 }
 
 export function setSuggestionStatus(
@@ -388,7 +430,10 @@ export function setSuggestionStatus(
   db.update(schema.aiSuggestions).set({ status }).where(eq(schema.aiSuggestions.id, suggestionId)).run();
 }
 
-export async function generatePrompt(projectId: string, format: PromptFormat, userId: string = GUEST_USER_ID): Promise<PromptDto> {
+export const generatePrompt = (projectId: string, format: PromptFormat, userId: string = GUEST_USER_ID) =>
+  withProjectLock(projectId, () => generatePromptUnlocked(projectId, format, userId));
+
+async function generatePromptUnlocked(projectId: string, format: PromptFormat, userId: string): Promise<PromptDto> {
   const db = getDb();
   const p = getProjectRow(projectId, userId);
   const latest = getLatestVersion(projectId);

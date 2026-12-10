@@ -7,7 +7,7 @@ import { LlmError } from "./llm/client";
 import { chatJson } from "./llm/json";
 import { buildClarifyMessages, clarifyTranscript } from "./llm/prompts";
 import { newId, now } from "./api-utils";
-import { iterateProject, getProjectRow, getLatestVersion } from "./projects";
+import { iterateProject, getProjectRow, getLatestVersion, withProjectLock } from "./projects";
 import {
   getActiveClarify,
   getClarifyRow,
@@ -41,7 +41,10 @@ function prevStructure(projectId: string, userId: string = GUEST_USER_ID): Struc
   return latest ? (JSON.parse(latest.structureJson) as Structure) : emptyStructure(getProjectRow(projectId, userId).title);
 }
 
-export async function startClarify(projectId: string, userInput: string, userId: string = GUEST_USER_ID): Promise<ClarifySessionDto> {
+export const startClarify = (projectId: string, userInput: string, userId: string = GUEST_USER_ID) =>
+  withProjectLock(projectId, () => startUnlocked(projectId, userInput, userId));
+
+async function startUnlocked(projectId: string, userInput: string, userId: string): Promise<ClarifySessionDto> {
   const db = getDb();
   const p = getProjectRow(projectId, userId);
   const input = userInput.trim();
@@ -78,11 +81,18 @@ export async function startClarify(projectId: string, userInput: string, userId:
   return rowToDto({ ...row, roundsJson: JSON.stringify(rounds), updatedAt });
 }
 
-export async function answerClarify(
+export const answerClarify = (
   projectId: string,
   sid: string,
   answers: { questionId: string; answer: string }[],
   userId: string = GUEST_USER_ID
+) => withProjectLock(projectId, () => answerUnlocked(projectId, sid, answers, userId));
+
+async function answerUnlocked(
+  projectId: string,
+  sid: string,
+  answers: { questionId: string; answer: string }[],
+  userId: string
 ): Promise<ClarifySessionDto> {
   const db = getDb();
   const p = getProjectRow(projectId, userId);
@@ -126,7 +136,6 @@ export async function commitClarify(
   sid: string,
   userId: string = GUEST_USER_ID
 ): Promise<{ version: VersionDto; session: ClarifySessionDto }> {
-  const db = getDb();
   getProjectRow(projectId, userId);
   const r = getClarifyRow(projectId, sid);
   if (!r) throw new LlmError("Netleştirme oturumu bulunamadı.", 404);
@@ -138,12 +147,14 @@ export async function commitClarify(
     ? `${r.userInput}\n\n--- Netleştirme Soruları ve Yanıtları ---\n${transcript}`
     : r.userInput;
 
-  const version = await iterateProject(projectId, enriched, userId);
   const updatedAt = now();
-  db.update(schema.clarifySessions)
-    .set({ status: "completed", updatedAt })
-    .where(eq(schema.clarifySessions.id, sid))
-    .run();
+  // Sürüm yazımı ve oturumun "completed" işareti aynı transaction'da.
+  const version = await iterateProject(projectId, enriched, userId, (tx) => {
+    tx.update(schema.clarifySessions)
+      .set({ status: "completed", updatedAt })
+      .where(eq(schema.clarifySessions.id, sid))
+      .run();
+  });
   return { version, session: rowToDto({ ...r, status: "completed", updatedAt }) };
 }
 
