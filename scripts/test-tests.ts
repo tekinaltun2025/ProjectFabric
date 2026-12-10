@@ -3,6 +3,7 @@
  * (çıkış kodu = sonuç), T-04 verified, T-05 düzeltme turları (3 tur, sonsuz döngü yok), T-06 eskiler bozuldu mu (JUnit),
  * T-08 elle liste. Test komutu: çalışma klasöründeki `node test.mjs` (sahte ajan yazar).
  */
+import { LLM_PORT, LLM_URL } from "./test-ports";
 import assert from "node:assert/strict";
 import { execFileSync } from "node:child_process";
 import fs from "node:fs";
@@ -98,9 +99,9 @@ async function readSse(res: Response) {
 }
 
 async function main() {
-  const llm = await startFakeLlm(3101);
+  const llm = await startFakeLlm(LLM_PORT);
   try {
-    saveSettings(U, { provider: "custom", baseUrl: "http://127.0.0.1:3101", apiKey: "", modelName: "fake-model", temperature: 0 });
+    saveSettings(U, { provider: "custom", baseUrl: LLM_URL, apiKey: "", modelName: "fake-model", temperature: 0 });
 
     // --- ayar doğrulaması ---
     {

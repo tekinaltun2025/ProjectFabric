@@ -4,6 +4,7 @@
  * iki farklı kullanıcı kimliğiyle erişim yalıtımı (404) ve ayarlarda anahtar maskeleme.
  * HTTP katmanı (401 taraması, GET /api/settings maskesi) test-http.ts'te.
  */
+import { LLM_PORT, LLM_URL } from "./test-ports";
 import assert from "node:assert/strict";
 import { startFakeLlm } from "./fake-llm";
 import { tmpDbFile } from "./tmp";
@@ -33,9 +34,9 @@ const status = async (p: Promise<unknown> | (() => unknown)): Promise<number> =>
 const count = (table: string, pid: string) => ((getDb() as any).$client.prepare(`SELECT COUNT(*) n FROM ${table} WHERE project_id=?`).get(pid) as { n: number }).n;
 
 async function main() {
-  const llm = await startFakeLlm(3101);
+  const llm = await startFakeLlm(LLM_PORT);
   try {
-    for (const u of [A, B]) saveSettings(u, { provider: "custom", baseUrl: "http://127.0.0.1:3101", apiKey: `SIR-${u}-ANAHTAR`, modelName: "fake-model", temperature: 0 });
+    for (const u of [A, B]) saveSettings(u, { provider: "custom", baseUrl: LLM_URL, apiKey: `SIR-${u}-ANAHTAR`, modelName: "fake-model", temperature: 0 });
 
     // --- analyze ---
     {

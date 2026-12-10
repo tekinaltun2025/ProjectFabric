@@ -2,6 +2,7 @@
  * Faz 4 uçtan uca HTTP testi (K-01 … K-07): uygulama 3100 portunda geçici veritabanıyla, sahte LLM 3101'de,
  * sahte ajan "Özel komut" olarak. Gerçek ajan ÇALIŞTIRILMAZ. Derleme güncelse (src daha yeni değilse) yeniden derlenmez.
  */
+import { APP_PORT, APP_URL, LLM_PORT, LLM_URL } from "./test-ports";
 import assert from "node:assert/strict";
 import { spawn, spawnSync, execFileSync, type ChildProcess } from "node:child_process";
 import crypto from "node:crypto";
@@ -12,7 +13,7 @@ import { startFakeLlm } from "./fake-llm";
 import { mkTmp } from "./tmp";
 
 const ROOT = path.join(__dirname, "..");
-const BASE = "http://127.0.0.1:3100";
+const BASE = APP_URL;
 const PASSWORD = "runs-http-parolasi-42";
 const tmp = mkTmp("studio-runs-http-");
 const dbPath = path.join(tmp, "http.db");
@@ -47,11 +48,11 @@ function newestMtime(dir: string): number {
 }
 
 async function startServer(secret: string) {
-  server = spawn(node, [nextBin, "start", "-p", "3100", "-H", "0.0.0.0"], {
+  server = spawn(node, [nextBin, "start", "-p", String(APP_PORT), "-H", "0.0.0.0"], {
     cwd: ROOT,
     env: {
       ...process.env, STUDIO_DB_PATH: dbPath, STUDIO_RUNS_DIR: runsDir, STUDIO_KILL_GRACE_MS: "400", NODE_ENV: "production",
-      AUTH_SECRET: secret, LLM_BASE_URL: "http://127.0.0.1:3101", LLM_API_KEY: "SIR-LLM-ANAHTARI", GOOGLE_CLIENT_SECRET: "SIR-GOOGLE",
+      AUTH_SECRET: secret, LLM_BASE_URL: LLM_URL, LLM_API_KEY: "SIR-LLM-ANAHTARI", GOOGLE_CLIENT_SECRET: "SIR-GOOGLE",
     },
   });
   server.stdout?.on("data", (d) => (serverLog += d));
@@ -80,7 +81,7 @@ async function main() {
     assert.equal(build.status, 0, `build başarısız:\n${(build.stdout + build.stderr).slice(-2000)}`);
   } else console.log("derleme güncel, yeniden derlenmedi");
 
-  const llm = await startFakeLlm(3101);
+  const llm = await startFakeLlm(LLM_PORT);
   const secret = crypto.randomBytes(32).toString("base64");
   await startServer(secret);
 
@@ -141,7 +142,7 @@ async function main() {
   console.log("PASS K-02a: /api/agents listesi (5 ajan, sandbox + doğrulama + kurulum ipucu), ayar doğrulaması, Origin 403 / text/plain 415");
 
   // --- proje ve plan ---
-  assert.equal((await call("PUT", "/api/settings", { provider: "custom", baseUrl: "http://127.0.0.1:3101", apiKey: "k", modelName: "fake-model", temperature: 0 })).status, 200);
+  assert.equal((await call("PUT", "/api/settings", { provider: "custom", baseUrl: LLM_URL, apiKey: "k", modelName: "fake-model", temperature: 0 })).status, 200);
   r = await call("POST", "/api/projects", { title: "Kodla HTTP" });
   const pid = (await j<{ project: { id: string } }>(r)).project.id;
   assert.equal((await call("POST", `/api/projects/${pid}/iterate`, { userInput: "bir" })).status, 201);
@@ -260,7 +261,7 @@ async function main() {
 
   // --- K-02b (HTTP): model bağlantıları, ön denetim, profil ile çalıştırma ---
   const KEY = "SIR-PROFIL-HTTP-7777777";
-  r = await call("POST", "/api/agents/profiles", { label: "Sahte", baseUrl: "http://127.0.0.1:3101", modelName: "fake-coder", apiKey: KEY });
+  r = await call("POST", "/api/agents/profiles", { label: "Sahte", baseUrl: LLM_URL, modelName: "fake-coder", apiKey: KEY });
   assert.equal(r.status, 201);
   const prof = (await j<{ profile: { id: string; hasApiKey: boolean; apiKeyMasked: string } }>(r)).profile;
   assert.equal(prof.hasApiKey, true);
@@ -268,7 +269,7 @@ async function main() {
   assert.ok(!(await (await call("GET", "/api/agents/profiles")).text()).includes(KEY), "liste anahtarı içermez");
   llm.reset();
   llm.setScenario("tools-ok");
-  r = await call("POST", "/api/agents/profiles/test", { id: prof.id, baseUrl: "http://127.0.0.1:3101", modelName: "fake-coder", apiKey: "" });
+  r = await call("POST", "/api/agents/profiles/test", { id: prof.id, baseUrl: LLM_URL, modelName: "fake-coder", apiKey: "" });
   assert.equal(r.status, 200);
   const tr = await j<{ ok: boolean; steps: { ok: boolean }[]; models: string[] }>(r);
   assert.equal(tr.ok, true);
@@ -291,7 +292,7 @@ async function main() {
   r = await call("POST", "/api/agents/profiles", { fromApp: true });
   assert.equal(r.status, 201);
   const appProf = (await j<{ profile: { id: string; baseUrl: string; modelName: string } }>(r)).profile;
-  assert.equal(appProf.baseUrl, "http://127.0.0.1:3101");
+  assert.equal(appProf.baseUrl, LLM_URL);
   assert.equal(appProf.modelName, "fake-model");
   await call("DELETE", `/api/agents/profiles/${appProf.id}`);
 

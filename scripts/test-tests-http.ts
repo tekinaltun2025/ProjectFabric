@@ -3,6 +3,7 @@
  * sahte LLM 3101'de, sahte ajan "Özel komut" olarak. Oturumsuz 401, guardWrite, test komutu/sonuç dosyası ayarı,
  * ajan -> otomatik test -> Kabul et -> verified, elle liste, bozuldu, dışa/içe aktarma. Gerçek ajan ÇALIŞTIRILMAZ.
  */
+import { APP_PORT, APP_URL, LLM_PORT, LLM_URL } from "./test-ports";
 import assert from "node:assert/strict";
 import { spawn, spawnSync, execFileSync, type ChildProcess } from "node:child_process";
 import crypto from "node:crypto";
@@ -13,7 +14,7 @@ import { startFakeLlm } from "./fake-llm";
 import { mkTmp } from "./tmp";
 
 const ROOT = path.join(__dirname, "..");
-const BASE = "http://127.0.0.1:3100";
+const BASE = APP_URL;
 const PASSWORD = "tests-http-parolasi-42";
 const tmp = mkTmp("studio-tests-http-");
 const dbPath = path.join(tmp, "http.db");
@@ -43,9 +44,9 @@ function newestMtime(dir: string): number {
   return m;
 }
 async function startServer(secret: string) {
-  server = spawn(node, [nextBin, "start", "-p", "3100", "-H", "0.0.0.0"], {
+  server = spawn(node, [nextBin, "start", "-p", String(APP_PORT), "-H", "0.0.0.0"], {
     cwd: ROOT,
-    env: { ...process.env, STUDIO_DB_PATH: dbPath, STUDIO_RUNS_DIR: runsDir, STUDIO_KILL_GRACE_MS: "400", NODE_ENV: "production", AUTH_SECRET: secret, LLM_BASE_URL: "http://127.0.0.1:3101", LLM_API_KEY: "SIR-LLM-ANAHTARI" },
+    env: { ...process.env, STUDIO_DB_PATH: dbPath, STUDIO_RUNS_DIR: runsDir, STUDIO_KILL_GRACE_MS: "400", NODE_ENV: "production", AUTH_SECRET: secret, LLM_BASE_URL: LLM_URL, LLM_API_KEY: "SIR-LLM-ANAHTARI" },
   });
   server.stdout?.on("data", (d) => (serverLog += d));
   server.stderr?.on("data", (d) => (serverLog += d));
@@ -72,7 +73,7 @@ async function main() {
     assert.equal(build.status, 0, `build başarısız:\n${(build.stdout + build.stderr).slice(-2000)}`);
   } else console.log("derleme güncel, yeniden derlenmedi");
 
-  const llm = await startFakeLlm(3101);
+  const llm = await startFakeLlm(LLM_PORT);
   const secret = crypto.randomBytes(32).toString("base64");
   await startServer(secret);
   try {
@@ -122,7 +123,7 @@ async function main() {
     console.log("PASS (eski veri): örnek kopya ile uygulama açıldı, 3 proje ve 31 sürüm okundu; acceptance alanı olmayan sürümler hatasız");
 
     // --- proje, plan (ölçütlü düğümler) ---
-    assert.equal((await call("PUT", "/api/settings", { provider: "custom", baseUrl: "http://127.0.0.1:3101", apiKey: "k", modelName: "fake-model", temperature: 0 })).status, 200);
+    assert.equal((await call("PUT", "/api/settings", { provider: "custom", baseUrl: LLM_URL, apiKey: "k", modelName: "fake-model", temperature: 0 })).status, 200);
     r = await call("POST", "/api/projects", { title: "Test HTTP" });
     const pid = (await j<{ project: { id: string } }>(r)).project.id;
     assert.equal((await call("POST", `/api/projects/${pid}/iterate`, { userInput: "bir" })).status, 201);
@@ -259,7 +260,7 @@ async function main() {
 main()
   .catch((e) => { console.error(e); process.exitCode = 1; })
   .finally(() => {
-    try { execFileSync("sh", ["-c", "kill $(lsof -ti:3100) 2>/dev/null || true"]); } catch { /* yok */ }
+    try { execFileSync("sh", ["-c", `kill $(lsof -ti:${APP_PORT}) 2>/dev/null || true`]); } catch { /* yok */ }
     fs.rmSync(tmp, { recursive: true, force: true });
     setTimeout(() => process.exit(process.exitCode ?? 0), 200);
   });

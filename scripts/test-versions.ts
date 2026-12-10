@@ -2,6 +2,7 @@
  * G-06: sürüm yazımı atomik, sayaç geride kalsa da doğru numara, proje başına tek üretim kilidi. Sahte LLM kullanır.
  * C-03 sonrası üretim taslak verir; sürümü acceptDraft (tek transaction) yazar.
  */
+import { LLM_PORT, LLM_URL } from "./test-ports";
 import assert from "node:assert/strict";
 import os from "node:os";
 import path from "node:path";
@@ -26,9 +27,9 @@ const commit = async (projectId: string, input: string) => {
 const suggStatus = (id: string) => getDb().select().from(schema.aiSuggestions).where(eq(schema.aiSuggestions.id, id)).get()?.status;
 
 (async () => {
-  const llm = await startFakeLlm(3101);
+  const llm = await startFakeLlm(LLM_PORT);
   try {
-    saveSettings("local", { provider: "custom", baseUrl: "http://127.0.0.1:3101", apiKey: "", modelName: "fake-model", temperature: 0 });
+    saveSettings("local", { provider: "custom", baseUrl: LLM_URL, apiKey: "", modelName: "fake-model", temperature: 0 });
     const p = createProject("Test", "");
 
     assert.equal((await commit(p.id, "bir")).versionNumber, 1);

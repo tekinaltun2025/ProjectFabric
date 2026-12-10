@@ -1,6 +1,7 @@
 /**
  * U-01 elle düzenleme (LLM'siz tek sürüm) ve U-03 skor trendi. Sahte LLM'e hiç istek gitmediği kanıtlanır.
  */
+import { LLM_PORT, LLM_URL } from "./test-ports";
 import assert from "node:assert/strict";
 import os from "node:os";
 import path from "node:path";
@@ -38,9 +39,9 @@ const n = (id: string, parentId: string | null = "root"): StructureNode => ({ id
 }
 
 (async () => {
-  const llm = await startFakeLlm(3101);
+  const llm = await startFakeLlm(LLM_PORT);
   try {
-    saveSettings("local", { provider: "custom", baseUrl: "http://127.0.0.1:3101", apiKey: "", modelName: "fake-model", temperature: 0 });
+    saveSettings("local", { provider: "custom", baseUrl: LLM_URL, apiKey: "", modelName: "fake-model", temperature: 0 });
     const p = createProject("Düzenleme", "");
     await assert.rejects(editProject(p.id, [], undefined), (e: unknown) => e instanceof ApiError && e.status === 400, "sürümsüz projede düzenleme 400");
     await iterateProject(p.id, "bir");

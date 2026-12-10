@@ -3,6 +3,7 @@
  * veritabanıyla başlatır, sahte LLM 3101'de çalışır. Gerçek veriye ve gerçek LLM'e dokunmaz.
  * Gereken: .devdata/ornek-gercek-veri.db (kopyası kullanılır).
  */
+import { APP_PORT, APP_URL, LLM_PORT, LLM_URL } from "./test-ports";
 import assert from "node:assert/strict";
 import { spawn, spawnSync, type ChildProcess } from "node:child_process";
 import crypto from "node:crypto";
@@ -16,8 +17,8 @@ import { listApiRoutes } from "./route-scan";
 import { mkTmp } from "./tmp";
 
 const ROOT = path.join(__dirname, "..");
-const BASE = "http://127.0.0.1:3100";
-const FAKE = "http://127.0.0.1:3101";
+const BASE = APP_URL;
+const FAKE = LLM_URL;
 const PASSWORD = "http-test-parolasi-42";
 const tmp = mkTmp("studio-http-");
 const dbPath = path.join(tmp, "http.db");
@@ -51,8 +52,8 @@ async function main() {
   const build = spawnSync(node, [nextBin, "build"], { cwd: ROOT, env: { ...process.env, NODE_ENV: "production" }, encoding: "utf8" });
   assert.equal(build.status, 0, `build başarısız:\n${(build.stdout + build.stderr).slice(-2000)}`);
 
-  const llm = await startFakeLlm(3101);
-  server = spawn(node, [nextBin, "start", "-p", "3100", "-H", "0.0.0.0"], {
+  const llm = await startFakeLlm(LLM_PORT);
+  server = spawn(node, [nextBin, "start", "-p", String(APP_PORT), "-H", "0.0.0.0"], {
     cwd: ROOT,
     env: { ...env, LLM_RETRY_BASE_MS: "50", NODE_ENV: "production", AUTH_SECRET: crypto.randomBytes(32).toString("base64"), LLM_BASE_URL: FAKE, LLM_API_KEY: "" },
   });
@@ -87,7 +88,7 @@ async function main() {
   assert.equal(r.status, 401);
   assert.deepEqual(await r.json(), { error: "Oturum gerekli." });
   const lan = Object.values(os.networkInterfaces()).flat().find((i) => i && i.family === "IPv4" && !i.internal)?.address;
-  if (lan) assert.equal((await fetch(`http://${lan}:3100/api/projects`)).status, 401, "LAN adresinden de 401");
+  if (lan) assert.equal((await fetch(`http://${lan}:${APP_PORT}/api/projects`)).status, 401, "LAN adresinden de 401");
   for (const [m, u] of [["GET", "/api/settings"], ["GET", "/api/projects/x"], ["POST", "/api/projects/x/iterate"], ["PUT", "/api/settings"], ["DELETE", "/api/projects/x"]]) {
     assert.equal((await fetch(`${BASE}${u}`, { method: m, headers: { "Content-Type": "application/json" }, body: m === "GET" || m === "DELETE" ? undefined : "{}" })).status, 401, `${m} ${u}`);
   }
@@ -175,11 +176,11 @@ async function main() {
   }
   llm.reset();
   // Anahtarsız, başka adrese test: sahte sunucuya HİÇ ulaşmamalı
-  r = await jpost("/api/settings/test", { provider: "custom", baseUrl: "http://localhost:3101", apiKey: "", modelName: "fake-model", temperature: 0 }, cookie);
+  r = await jpost("/api/settings/test", { provider: "custom", baseUrl: `http://localhost:${LLM_PORT}`, apiKey: "", modelName: "fake-model", temperature: 0 }, cookie);
   assert.equal(r.status, 400);
   assert.match(((await r.json()) as { error: string }).error, /yeniden girin/);
   assert.equal(llm.requests.length, 0, "sahte sunucuya istek gitmemeli");
-  r = await jpost("/api/settings", { provider: "custom", baseUrl: "http://localhost:3101", apiKey: "", modelName: "fake-model", temperature: 0 }, cookie, {}, "PUT");
+  r = await jpost("/api/settings", { provider: "custom", baseUrl: `http://localhost:${LLM_PORT}`, apiKey: "", modelName: "fake-model", temperature: 0 }, cookie, {}, "PUT");
   assert.equal(r.status, 400);
   assert.equal(llm.requests.length, 0);
   // Kayıtlı adrese test (gövdesiz ve aynı adresli): çalışır, kayıtlı anahtar gider
@@ -392,7 +393,7 @@ async function main() {
   // boyut sınırı gövde okunurken uygulanır: Content-Length YOK (chunked), 20 MB aşılınca 413
   {
     const status = await new Promise<number>((resolve, reject) => {
-      const req = http.request({ host: "127.0.0.1", port: 3100, path: "/api/projects/import", method: "POST", headers: { "Content-Type": "application/json", "Transfer-Encoding": "chunked", cookie } });
+      const req = http.request({ host: "127.0.0.1", port: APP_PORT, path: "/api/projects/import", method: "POST", headers: { "Content-Type": "application/json", "Transfer-Encoding": "chunked", cookie } });
       req.on("response", (res) => { res.resume(); resolve(res.statusCode ?? 0); });
       req.on("error", (e) => reject(e));
       const chunk = Buffer.alloc(1024 * 1024, 0x20);

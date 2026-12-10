@@ -1,4 +1,5 @@
 /** G-03 birim testleri: guardWrite (Origin + Content-Type) ve kayıtlı anahtarın adres değişince kullanılmaması. */
+import { LLM_URL } from "./test-ports";
 import assert from "node:assert/strict";
 import os from "node:os";
 import path from "node:path";
@@ -32,18 +33,18 @@ const status = (fn: () => unknown) => {
 
   // Anahtar yalnız kayıtlı adrese gider
   const base = { provider: "custom" as const, modelName: "m", temperature: 0.3 };
-  saveSettings("u1", { ...base, baseUrl: "http://127.0.0.1:3101", apiKey: "GIZLI-ANAHTAR-123" });
+  saveSettings("u1", { ...base, baseUrl: LLM_URL, apiKey: "GIZLI-ANAHTAR-123" });
   assert.equal(getSettings("u1").apiKey, "GIZLI-ANAHTAR-123");
   const stored = getSettings("u1");
-  assert.equal(mergeStoredKey(stored, { ...base, baseUrl: "http://127.0.0.1:3101/", apiKey: "" }), "GIZLI-ANAHTAR-123", "aynı adres (sondaki / farkı) anahtarı korur");
+  assert.equal(mergeStoredKey(stored, { ...base, baseUrl: `${LLM_URL}/`, apiKey: "" }), "GIZLI-ANAHTAR-123", "aynı adres (sondaki / farkı) anahtarı korur");
   assert.throws(() => mergeStoredKey(stored, { ...base, baseUrl: "http://evil.example/v1", apiKey: "" }), (e: unknown) => e instanceof ApiError && e.status === 400 && /yeniden girin/.test(e.message));
   assert.equal(mergeStoredKey(stored, { ...base, baseUrl: "http://evil.example/v1", apiKey: "YENI" }), "YENI", "gövdedeki anahtar kullanılır");
   // Kayıt ucu: adres değişip anahtar boşsa reddedilir, kayıtlı satır değişmez
   assert.throws(() => saveSettings("u1", { ...base, baseUrl: "http://evil.example/v1", apiKey: "" }), /yeniden girin/);
-  assert.equal(getSettings("u1").baseUrl, "http://127.0.0.1:3101");
+  assert.equal(getSettings("u1").baseUrl, LLM_URL);
   assert.equal(getSettings("u1").apiKey, "GIZLI-ANAHTAR-123");
   // Aynı adres + boş anahtar: model değişir, anahtar korunur
-  saveSettings("u1", { ...base, modelName: "m2", baseUrl: "http://127.0.0.1:3101", apiKey: "" });
+  saveSettings("u1", { ...base, modelName: "m2", baseUrl: LLM_URL, apiKey: "" });
   assert.equal(getSettings("u1").apiKey, "GIZLI-ANAHTAR-123");
   assert.equal(getSettings("u1").modelName, "m2");
   // Adres + yeni anahtar birlikte: kabul

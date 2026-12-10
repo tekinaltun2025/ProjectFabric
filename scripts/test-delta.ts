@@ -2,6 +2,7 @@
  * U-04 fark promptu: saf girdi işlevi (buildDeltaInput) ve sahte LLM'e giden istek gövdesi.
  * Kabul: değişmemiş düğümler iş olarak listelenmez (açıklamaları prompta girmez).
  */
+import { LLM_PORT, LLM_URL } from "./test-ports";
 import assert from "node:assert/strict";
 import os from "node:os";
 import path from "node:path";
@@ -61,9 +62,9 @@ const struct = (nodes: StructureNode[], extra: Partial<Structure> = {}): Structu
 }
 
 (async () => {
-  const llm = await startFakeLlm(3101);
+  const llm = await startFakeLlm(LLM_PORT);
   try {
-    saveSettings("local", { provider: "custom", baseUrl: "http://127.0.0.1:3101", apiKey: "", modelName: "fake-model", temperature: 0 });
+    saveSettings("local", { provider: "custom", baseUrl: LLM_URL, apiKey: "", modelName: "fake-model", temperature: 0 });
     const p = createProject("Fark", "");
     // tek sürüm / sürümsüz: anlaşılır hata
     await assert.rejects(generatePrompt(p.id, "delta"), /v1/);

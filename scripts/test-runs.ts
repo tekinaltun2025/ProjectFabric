@@ -2,6 +2,7 @@
  * Faz 4 çalıştırıcı testleri (süreç içi, sahte ajanla; gerçek ajan YOK): K-02 çalıştırıcı, K-03 güvenlik ağı,
  * K-04 kayıt ve akış, K-07 kabul / geri al. Sahte ajan: scripts/fake-agent.mjs.
  */
+import { LLM_PORT, LLM_URL } from "./test-ports";
 import assert from "node:assert/strict";
 import { execFileSync } from "node:child_process";
 import fs from "node:fs";
@@ -86,9 +87,9 @@ async function readSse(res: Response, until?: (ev: { event: string; data: any; i
 }
 
 async function main() {
-  const llm = await startFakeLlm(3101);
+  const llm = await startFakeLlm(LLM_PORT);
   try {
-    saveSettings(U, { provider: "custom", baseUrl: "http://127.0.0.1:3101", apiKey: "", modelName: "fake-model", temperature: 0 });
+    saveSettings(U, { provider: "custom", baseUrl: LLM_URL, apiKey: "", modelName: "fake-model", temperature: 0 });
     const p = createProject("Kodla", "");
     await iterateProject(p.id, "bir");
     acceptDraft(p.id, []);
@@ -306,8 +307,8 @@ async function main() {
     }
 
     // --- K-02b: model bağlantısı, ön denetim, anahtar yalnız seçili profilin ve yalnız çocuk sürecin ortamında ---
-    const pa = createProfile(U, { label: "A", baseUrl: "http://127.0.0.1:3101", modelName: "fake-coder", apiKey: "SIR-PROFIL-A-0001" });
-    const pbb = createProfile(U, { label: "B", baseUrl: "http://127.0.0.1:3101", modelName: "fake-model", apiKey: "SIR-PROFIL-B-0002" });
+    const pa = createProfile(U, { label: "A", baseUrl: LLM_URL, modelName: "fake-coder", apiKey: "SIR-PROFIL-A-0001" });
+    const pbb = createProfile(U, { label: "B", baseUrl: LLM_URL, modelName: "fake-model", apiKey: "SIR-PROFIL-B-0002" });
     // systemd-run --user --scope sarmalı AÇIK: profil ortamının sarmalayıcıdan geçip ajana ulaştığı da kanıtlanır
     useAgent(`--mode llm --env-out ${outside}/env2.json`, fs.existsSync("/usr/bin/systemd-run") ? { memoryLimitEnabled: true, memoryMax: "2G" } : {});
     llm.reset();
@@ -320,7 +321,7 @@ async function main() {
     const d9 = await finish(r9.id);
     assert.equal(d9.status, "done", d9.errorMessage ?? "");
     const env2 = JSON.parse(fs.readFileSync(path.join(outside, "env2.json"), "utf8")) as Record<string, string>;
-    assert.equal(env2.STUDIO_MODEL_BASE_URL, "http://127.0.0.1:3101");
+    assert.equal(env2.STUDIO_MODEL_BASE_URL, LLM_URL);
     assert.equal(env2.STUDIO_MODEL_NAME, "fake-coder");
     assert.equal(env2.STUDIO_MODEL_API_KEY, "SIR-PROFIL-A-0001", "seçili profilin anahtarı çocukta");
     const envText = JSON.stringify(env2);
@@ -347,7 +348,7 @@ async function main() {
     const dead = createProfile(U, { label: "Kapalı", baseUrl: "http://127.0.0.1:3199/v1", modelName: "x" });
     await setWorkspace(p.id, U, { modelProfileId: dead.id });
     await rejects(startRun(p.id, U), 400, /Bağlantı reddedildi/, "adres kapalı");
-    const noModel = createProfile(U, { label: "Model yok", baseUrl: "http://127.0.0.1:3101", modelName: "olmayan" });
+    const noModel = createProfile(U, { label: "Model yok", baseUrl: LLM_URL, modelName: "olmayan" });
     await setWorkspace(p.id, U, { modelProfileId: noModel.id });
     await rejects(startRun(p.id, U), 400, /listesinde yok/, "model listede yok");
     assert.equal(listRuns(p.id).length, before + 1, "başarısız ön denetim kayıt bırakmaz");

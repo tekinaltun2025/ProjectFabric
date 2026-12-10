@@ -3,6 +3,7 @@
  * çalışan ajanın süreç grubu ölür, -wal dosyası boşalır, yeniden açılışta kayıt "yarıda kesildi" olur.
  * Uygulama 3100'de geçici veritabanıyla, sahte LLM 3101'de, sahte ajan özel komut olarak. Gerçek ajan çalışmaz.
  */
+import { APP_PORT, APP_URL, LLM_PORT, LLM_URL } from "./test-ports";
 import assert from "node:assert/strict";
 import { spawn, spawnSync, execFileSync, type ChildProcess } from "node:child_process";
 import crypto from "node:crypto";
@@ -14,7 +15,7 @@ import { startFakeLlm } from "./fake-llm";
 import { mkTmp } from "./tmp";
 
 const ROOT = path.join(__dirname, "..");
-const BASE = "http://127.0.0.1:3100";
+const BASE = APP_URL;
 const PASSWORD = "kapanis-parolasi-42";
 const tmp = mkTmp("studio-shutdown-");
 const dbPath = path.join(tmp, "kapanis.db");
@@ -46,9 +47,9 @@ function newestMtime(dir: string): number {
 
 async function startServer(secret: string) {
   serverLog = "";
-  server = spawn(node, [nextBin, "start", "-p", "3100", "-H", "127.0.0.1"], {
+  server = spawn(node, [nextBin, "start", "-p", String(APP_PORT), "-H", "127.0.0.1"], {
     cwd: ROOT,
-    env: { ...process.env, STUDIO_DB_PATH: dbPath, STUDIO_RUNS_DIR: path.join(tmp, "runs"), NODE_ENV: "production", AUTH_SECRET: secret, LLM_BASE_URL: "http://127.0.0.1:3101", LLM_API_KEY: "k" },
+    env: { ...process.env, STUDIO_DB_PATH: dbPath, STUDIO_RUNS_DIR: path.join(tmp, "runs"), NODE_ENV: "production", AUTH_SECRET: secret, LLM_BASE_URL: LLM_URL, LLM_API_KEY: "k" },
   });
   server.stdout?.on("data", (d) => (serverLog += d));
   server.stderr?.on("data", (d) => (serverLog += d));
@@ -103,7 +104,7 @@ async function main() {
     assert.equal(build.status, 0, `build başarısız:\n${(build.stdout + build.stderr).slice(-2000)}`);
   } else console.log("derleme güncel, yeniden derlenmedi");
 
-  const llm = await startFakeLlm(3101);
+  const llm = await startFakeLlm(LLM_PORT);
   const secret = crypto.randomBytes(32).toString("base64");
 
   // (a) boşta SIGTERM: 5 sn içinde çıkış, -wal boş
@@ -128,7 +129,7 @@ async function main() {
   cookie = await login();
   const call = (method: string, url: string, body?: unknown) =>
     fetch(`${BASE}${url}`, { method, headers: { cookie, ...(body !== undefined ? { "Content-Type": "application/json" } : {}) }, body: body !== undefined ? JSON.stringify(body) : undefined });
-  assert.equal((await call("PUT", "/api/settings", { provider: "custom", baseUrl: "http://127.0.0.1:3101", apiKey: "k", modelName: "fake-model", temperature: 0 })).status, 200);
+  assert.equal((await call("PUT", "/api/settings", { provider: "custom", baseUrl: LLM_URL, apiKey: "k", modelName: "fake-model", temperature: 0 })).status, 200);
   const pid = ((await (await call("POST", "/api/projects", { title: "Kapanış" })).json()) as { project: { id: string } }).project.id;
   assert.equal((await call("POST", `/api/projects/${pid}/iterate`, { userInput: "bir" })).status, 201);
   assert.equal((await call("POST", `/api/projects/${pid}/draft/accept`, {})).status, 201);
@@ -147,9 +148,9 @@ async function main() {
   assert.ok(!first.done);
   void reader.read().catch(() => undefined); // akış açık kalsın
   // bitmeyen ikinci bağlantı: gövdesi hiç tamamlanmayan istek (Next'in server.close() bunu bekler)
-  const hung = net.connect(3100, "127.0.0.1");
+  const hung = net.connect(APP_PORT, "127.0.0.1");
   hung.on("error", () => undefined);
-  hung.write("POST /api/projects HTTP/1.1\r\nHost: 127.0.0.1:3100\r\nContent-Type: application/json\r\nContent-Length: 100\r\n\r\n{");
+  hung.write(`POST /api/projects HTTP/1.1\r\nHost: 127.0.0.1:${APP_PORT}\r\nContent-Type: application/json\r\nContent-Length: 100\r\n\r\n{`);
   await sleep(300);
   r = await stopWith("SIGTERM");
   assert.ok(r.ms < 5000, `açık SSE + tamamlanmayan istek + çalışan ajan varken SIGTERM ${r.ms} ms sürdü`);

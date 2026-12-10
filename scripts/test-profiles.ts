@@ -2,6 +2,7 @@
  * K-02b birim/entegrasyon testleri (süreç içi, sahte LLM 3101): model bağlantısı CRUD, anahtar kuralları
  * (maskeleme, adres değişince anahtar taşınmaz, kullanıcı kapsamı), ön denetimin üç adımı ve başarısız senaryoları.
  */
+import { LLM_PORT, LLM_URL } from "./test-ports";
 import assert from "node:assert/strict";
 import fs from "node:fs";
 import os from "node:os";
@@ -24,9 +25,9 @@ const rejects = (fn: () => unknown, status: number, re: RegExp, label: string) =
   assert.throws(fn, (e: unknown) => e instanceof ApiError && e.status === status && re.test(e.message), label);
 
 async function main() {
-  const llm = await startFakeLlm(3101);
+  const llm = await startFakeLlm(LLM_PORT);
   const U = "local";
-  const base = "http://127.0.0.1:3101";
+  const base = LLM_URL;
   try {
     // --- CRUD ve maskeleme ---
     const p = createProfile(U, { label: "Yerel", baseUrl: `${base}/`, modelName: "fake-coder", apiKey: "sk-gizli-anahtar-123456" });

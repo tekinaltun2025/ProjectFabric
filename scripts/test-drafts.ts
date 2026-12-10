@@ -3,6 +3,7 @@
  * ve C-07 (aşama bildirimi): geçici veritabanı + sahte LLM. Gerçek biçimli veri için
  * .devdata/ornek-gercek-veri.db dosyasının KOPYASI kullanılır (38 düğümlü MinikAsker yapısı dahil).
  */
+import { LLM_PORT, LLM_URL } from "./test-ports";
 import assert from "node:assert/strict";
 import crypto from "node:crypto";
 import fs from "node:fs";
@@ -41,9 +42,9 @@ const is409 = (e: unknown) => e instanceof ApiError && e.status === 409;
 const chatRequests = (llm: { requests: { url: string }[] }) => llm.requests.filter((r) => r.url === "/chat/completions").length;
 
 (async () => {
-  const llm = await startFakeLlm(3101);
+  const llm = await startFakeLlm(LLM_PORT);
   try {
-    saveSettings("local", { provider: "custom", baseUrl: "http://127.0.0.1:3101", apiKey: "test-anahtari", modelName: "fake-model", temperature: 0 });
+    saveSettings("local", { provider: "custom", baseUrl: LLM_URL, apiKey: "test-anahtari", modelName: "fake-model", temperature: 0 });
     const projects = listProjects();
     assert.equal(projects.length, 3);
     const mid = projects.find((p) => p.title === "MinikAsker")!.id;

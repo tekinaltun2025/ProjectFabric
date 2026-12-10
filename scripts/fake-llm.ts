@@ -1,7 +1,7 @@
 /**
  * Sahte LLM sunucusu (OpenAI uyumlu): testler gerçek sağlayıcıya gitmesin diye.
- *   Elle çalıştırma: npx tsx scripts/fake-llm.ts [port]   (varsayılan 3101)
- *   Kod içinden:     const llm = await startFakeLlm(3101)
+ *   Elle çalıştırma: npx tsx scripts/fake-llm.ts [port]   (varsayılan STUDIO_TEST_LLM_PORT ya da 3101)
+ *   Kod içinden:     const llm = await startFakeLlm(LLM_PORT)
  *
  * Uçlar: POST /chat/completions, GET /models
  * Denetim uçları:   POST /__control/scenario?name=...&delay=ms&fail=N&from=K&retryAfter=sn
@@ -20,6 +20,7 @@
  * GET /models: fake-model ve fake-coder.
  * Gelen her isteğin Authorization başlığı kaydedilir (anahtar sızıntısı testleri için).
  */
+import { LLM_PORT } from "./test-ports";
 import http from "node:http";
 
 export type Scenario = "valid" | "bad-json" | "flaky-503" | "empty" | "ops-remove" | "ops-update" | "ops-bad-then-valid" | "ops-feature" | "ops-feature-noacc" | "ops-feature-never-acc" | "tools-ok" | "tools-unsupported";
@@ -99,7 +100,7 @@ function validContent(body: unknown, scenario: Scenario, served: number): string
   return "# Sahte prompt\n\nTest çıktısı.";
 }
 
-export function startFakeLlm(port = 3101): Promise<FakeLlm> {
+export function startFakeLlm(port = LLM_PORT): Promise<FakeLlm> {
   let scenario: Scenario = "valid";
   let delayMs = 0;
   let served = 0; // senaryo başından beri gelen sohbet isteği sayısı
@@ -185,6 +186,6 @@ export function startFakeLlm(port = 3101): Promise<FakeLlm> {
 }
 
 if (require.main === module) {
-  const port = Number(process.argv[2] ?? 3101);
+  const port = Number(process.argv[2] ?? LLM_PORT);
   startFakeLlm(port).then(() => console.log(`Sahte LLM dinliyor: http://127.0.0.1:${port}`));
 }
