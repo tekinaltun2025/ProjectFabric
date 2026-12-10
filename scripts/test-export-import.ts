@@ -37,6 +37,8 @@ assert.equal(data.formatVersion, 1);
 const before = rows<{ n: number }>(srcPath, "SELECT COUNT(*) n FROM projects")[0].n;
 
 const parsed = parseExport(text);
+// "steps" biçimli prompt da dışa/içe aktarım şemasından geçer
+if (data.prompts.length > 0) assert.equal(parseExport(JSON.stringify({ ...data, prompts: [{ ...data.prompts[0], format: "steps" }] })).prompts[0].format, "steps");
 const res = importProject(dst, parsed, "baska-kullanici");
 assert.equal(res.versions, 26);
 assert.equal(res.title, `${mini.title} (içe aktarıldı)`, "içe aktarılan proje başlığı işaretlenir");

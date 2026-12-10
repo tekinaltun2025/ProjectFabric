@@ -127,6 +127,18 @@ Adım adım kodlama promptları üret:
 - Faz 2: Çekirdek Özellikler (modüller ve iş kuralları)
 - Faz 3: UI, Test ve Cila
 Her faz, kod yazan modele doğrudan verilebilecek bağımsız bir prompt olsun; önceki fazın çıktısına referans versin. Her fazın sonunda doğrulama/acceptance kriterleri olsun.`,
+    steps: `FORMAT: Çok Aşamalı, Onaylı Uygulama Planı.
+İşi, kod yazan modelin tek oturumda bitirip doğrulayabileceği küçük adımlara böl. Adım sayısı sabit DEĞİL: projenin büyüklüğüne göre gerektiği kadar adım üret. Bir adım tek bir modülü ya da özelliği, en fazla birbirine sıkı bağlı küçük bir grubu kapsasın. Adımları bağımlılık sırasına göre diz (önce altyapı ve veri modeli, sonra onlara dayananlar). Yapıdaki her düğüm en az bir adımda geçsin; hiçbir düğüm dışarıda kalmasın.
+
+Çıktı şu bölümlerden oluşsun:
+1. "Çalışma Kuralları": kod yazan modele doğrudan hitap et ve şunları açıkça yaz:
+   - Adımları sırayla yap; her seferinde YALNIZ bir adım.
+   - Adımı bitirince DUR. Ne yaptığını, değişen dosyaları ve doğrulama sonucunu kısaca özetle; "Adım N tamam. Sonraki adıma geçeyim mi?" diye sor.
+   - Kullanıcı açıkça onay vermeden sonraki adıma BAŞLAMA. Kullanıcı düzeltme isterse aynı adımda kal ve yeniden onay iste.
+   - Bir adım tek oturuma sığmayacak kadar büyük çıkarsa, başlamadan önce onu alt adımlara böl ve bölünmüş planı onaya sun.
+   - Sırası gelmemiş adımların işini yapma; önceki adımlarda çalışan kodu gereksiz yere yeniden yazma.
+2. "Adım Listesi": numaralı kısa liste (adım adı, kapsadığı düğümler, bağımlı olduğu adımlar).
+3. Her adım için "## Adım N: <ad>" başlığı altında: Amaç; Kapsam (ilgili düğümler, gereksinimler, iş kuralları); Yapılacaklar; Dokunulmayacaklar; Doğrulama (test edilebilir kabul ölçütleri; düğümde "acceptance" varsa aynen taşı); en sonda onay sorusu.`,
     docs: `FORMAT: Teknik Doküman Paketi.
 Üç dosyayı tek Markdown çıktısında, her biri "# DOSYA: <ad>" başlığıyla ayrılmış olarak üret:
 1. PRD.md — ürün gereksinim dokümanı (özet, hedef kitle, kullanıcı hikayeleri, özellikler, iş kuralları, kabul kriterleri)

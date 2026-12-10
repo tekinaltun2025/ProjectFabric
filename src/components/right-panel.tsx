@@ -856,6 +856,7 @@ export function PromptTab({ detail, busy, onGenerate }: { detail: ProjectDetailD
         <Select className="w-full" value={format} onChange={(e) => setFormat(e.target.value as PromptFormat)}>
           <option value="master">Tek Parça Ana Prompt</option>
           <option value="phased">Fazlı Uygulama Planı</option>
+          <option value="steps">Çok Aşamalı Plan (onaylı adımlar)</option>
           <option value="docs">Teknik Doküman Paketi (PRD + ARCH + TASKS)</option>
           <option value="all">Herşey — Tüm Formatlar Bir Arada</option>
           <option value="delta">Fark Promptu (iki sürüm arası)</option>

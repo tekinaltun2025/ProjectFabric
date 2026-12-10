@@ -33,6 +33,7 @@ export const CATEGORY_LABEL: Record<string, string> = {
 export const FORMAT_LABEL: Record<string, string> = {
   master: "Tek Parça Ana Prompt",
   phased: "Fazlı Uygulama Planı",
+  steps: "Çok Aşamalı Plan (onaylı adımlar)",
   docs: "Teknik Doküman Paketi",
   all: "Herşey (Tüm Formatlar)",
   delta: "Fark Promptu (iki sürüm arası)",

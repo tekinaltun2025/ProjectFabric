@@ -1,6 +1,8 @@
 /** U-05: `# DOSYA: <ad>` bölümlerini ayırma. */
 import assert from "node:assert/strict";
 import { splitPromptFiles, safeFileName } from "../src/lib/prompt-files";
+import { buildPromptMessages } from "../src/lib/llm/prompts";
+import type { Structure } from "../src/lib/types";
 
 const docs = `# DOSYA: PRD.md\n\n## Özet\nÜrün...\n\n# DOSYA: ARCHITECTURE.md\n\n## Mimari\nKatmanlar\n\n# DOSYA: TASKS.md\n\n- [ ] görev 1\n- [ ] görev 2\n`;
 {
@@ -27,3 +29,9 @@ assert.equal(safeFileName("../../x.sh"), "x.sh");
 // aynı ad
 assert.deepEqual(splitPromptFiles("# DOSYA: A.md\nbir\n# DOSYA: A.md\niki").map((x) => x.name), ["A.md", "A-2.md"]);
 console.log("PASS U-05: DOSYA bölümleri ayrılır, BÖLÜM/--- dosyaya girmez, bölüm yoksa boş, adlar güvenli");
+
+// "steps" biçimi: kullanıcı iletisi adım sayısının sabit olmadığını ve onaysız ilerlememeyi söyler
+const stepsUser = buildPromptMessages("Deneme", { nodes: [], edges: [], techDecisions: [] } as unknown as Structure, "steps")[1].content;
+assert.ok(stepsUser.includes("Adım sayısı sabit DEĞİL"));
+assert.ok(stepsUser.includes("onay vermeden sonraki adıma BAŞLAMA"));
+console.log("PASS steps: çok aşamalı prompt biçimi talimatı");

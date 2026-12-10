@@ -13,11 +13,12 @@ import { FORMAT_TEXT } from "./format";
 const FORMAT_HINT: Record<PromptFormat, string> = {
   master: "Bütün proje tek bir prompt olur. Kod yazan araca olduğu gibi verilir.",
   phased: "İş aşamalara bölünür. Her aşamayı ayrı bir adımda yaptırırsın.",
+  steps: "İş gerektiği kadar küçük adıma bölünür. Araç her adımdan sonra durur, onayını alınca devam eder.",
   docs: "Ürün gereksinimleri, mimari ve görev listesi ayrı belgeler olur.",
-  all: "Yukarıdaki üç biçim bir arada çıkar.",
+  all: "Tek parça, Aşamalı plan ve Belge paketi bir arada çıkar.",
   delta: "Yalnız iki sürüm arasında eklenen, değişen ve silinen işler. Çalışan kodu yeniden yazdırmaz.",
 };
-const FORMATS: PromptFormat[] = ["master", "phased", "docs", "all", "delta"];
+const FORMATS: PromptFormat[] = ["master", "phased", "steps", "docs", "all", "delta"];
 
 function download(name: string, content: string) {
   const blob = new Blob([content], { type: "text/markdown;charset=utf-8" });

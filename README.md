@@ -139,7 +139,7 @@ npm run test:diff   # only the deterministic diff engine tests
 | POST | `/api/projects/[id]/suggestions/[sid]` | "Add to Project": suggestion → draft |
 | PATCH | `/api/projects/[id]/suggestions/[sid]` | `{status:"dismissed"\|"pending"}` — reject / undo |
 | POST | `/api/projects/[id]/suggestions/batch` | Selected suggestions → one draft |
-| POST | `/api/projects/[id]/generate-prompt` | `{format:"master"\|"phased"\|"docs"\|"all"\|"delta"}` |
+| POST | `/api/projects/[id]/generate-prompt` | `{format:"master"\|"phased"\|"steps"\|"docs"\|"all"\|"delta"}` |
 | GET | `/api/projects/[id]/diff?from=1&to=3` | Deterministic diff between two versions |
 | DELETE | `/api/projects/[id]/draft` | Reject the pending draft |
 | POST | `/api/projects/[id]/draft/accept` | Accept the draft → new version |
@@ -304,7 +304,7 @@ npm run test:diff   # yalnız deterministik diff motoru testleri
 | POST | `/api/projects/[id]/suggestions/[sid]` | "Projeye Ekle": öneri → taslak |
 | PATCH | `/api/projects/[id]/suggestions/[sid]` | `{status:"dismissed"\|"pending"}` — reddet / geri al |
 | POST | `/api/projects/[id]/suggestions/batch` | Seçilen öneriler → tek taslak |
-| POST | `/api/projects/[id]/generate-prompt` | `{format:"master"\|"phased"\|"docs"\|"all"\|"delta"}` |
+| POST | `/api/projects/[id]/generate-prompt` | `{format:"master"\|"phased"\|"steps"\|"docs"\|"all"\|"delta"}` |
 | GET | `/api/projects/[id]/diff?from=1&to=3` | İki versiyon arası deterministik diff |
 | DELETE | `/api/projects/[id]/draft` | Bekleyen taslağı reddet |
 | POST | `/api/projects/[id]/draft/accept` | Taslağı kabul et → yeni versiyon |

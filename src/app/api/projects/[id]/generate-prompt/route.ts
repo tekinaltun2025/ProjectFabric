@@ -24,7 +24,7 @@ export async function POST(req: Request, ctx: Ctx) {
     const body = bodySchema.parse(await readJson(req));
     return ok({ prompt: await generatePrompt(id, body.format, userId, { fromVersion: body.fromVersion, toVersion: body.toVersion }) }, 201);
   } catch (err) {
-    if (err instanceof z.ZodError) return fail("Geçersiz format. master | phased | docs | all | delta olmalı (fromVersion, toVersion tam sayı).");
+    if (err instanceof z.ZodError) return fail("Geçersiz format. master | phased | steps | docs | all | delta olmalı (fromVersion, toVersion tam sayı).");
     return handlerError(err);
   }
 }

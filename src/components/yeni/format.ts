@@ -29,6 +29,7 @@ export const CATEGORY_TEXT = { feature: "Yeni özellik", architecture: "Mimari v
 export const FORMAT_TEXT = {
   master: "Tek parça",
   phased: "Aşamalı plan",
+  steps: "Çok aşamalı",
   docs: "Belge paketi",
   all: "Hepsi",
   delta: "İki sürüm arası fark",
