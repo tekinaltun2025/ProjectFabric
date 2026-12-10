@@ -5,7 +5,7 @@
 import assert from "node:assert/strict";
 import os from "node:os";
 import path from "node:path";
-if (!process.env.STUDIO_DB_PATH) process.env.STUDIO_DB_PATH = path.join(os.tmpdir(), `studio-test-versions-${process.pid}.db`);
+if (!process.env.STUDIO_DB_PATH) process.env.STUDIO_DB_PATH = tmpDbFile("studio-test-versions");
 
 import { startFakeLlm } from "./fake-llm";
 import { getDb, schema } from "../src/lib/db";
@@ -14,6 +14,7 @@ import { ApiError } from "../src/lib/api-utils";
 import { createProject, iterateProject, acceptDraft, suggestProject, applySuggestion, applySuggestions, getVersions } from "../src/lib/projects";
 import { startClarify, commitClarify } from "../src/lib/clarify";
 import { eq } from "drizzle-orm";
+import { tmpDbFile } from "./tmp";
 
 const sqlite = () => (getDb() as unknown as { $client: import("better-sqlite3").Database }).$client;
 const counter = (id: string) => (sqlite().prepare("SELECT current_version_number n FROM projects WHERE id=?").get(id) as { n: number }).n;

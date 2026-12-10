@@ -5,7 +5,7 @@
 import assert from "node:assert/strict";
 import os from "node:os";
 import path from "node:path";
-if (!process.env.STUDIO_DB_PATH) process.env.STUDIO_DB_PATH = path.join(os.tmpdir(), `studio-test-acc-${process.pid}.db`);
+if (!process.env.STUDIO_DB_PATH) process.env.STUDIO_DB_PATH = tmpDbFile("studio-test-acc");
 
 import { startFakeLlm } from "./fake-llm";
 import { saveSettings } from "../src/lib/settings";
@@ -18,6 +18,7 @@ import { buildIterateMessages } from "../src/lib/llm/prompts";
 import { buildTaskText } from "../src/lib/runs/task";
 import { createProject, iterateProject, acceptDraft, editProject } from "../src/lib/projects";
 import { acceptanceOf, emptyStructure, nodeStatusSchema, structureSchema, type Structure, type StructureNode } from "../src/lib/types";
+import { tmpDbFile } from "./tmp";
 
 const n = (id: string, over: Partial<StructureNode> = {}): StructureNode => ({ id, parentId: "root", type: "feature", title: id, description: "", priority: "medium", status: "planned", ...over });
 const S = (...nodes: StructureNode[]): Structure => ({ overview: { summary: "", problem: "", targetAudience: "" }, nodes: [n("root", { parentId: null, type: "module" }), ...nodes], edges: [], techDecisions: [] });

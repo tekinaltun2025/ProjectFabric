@@ -2,10 +2,11 @@
 import assert from "node:assert/strict";
 import os from "node:os";
 import path from "node:path";
-if (!process.env.STUDIO_DB_PATH) process.env.STUDIO_DB_PATH = path.join(os.tmpdir(), `studio-test-guard-${process.pid}.db`);
+if (!process.env.STUDIO_DB_PATH) process.env.STUDIO_DB_PATH = tmpDbFile("studio-test-guard");
 
 import { ApiError, guardWrite, readJson } from "../src/lib/api-utils";
 import { getSettings, saveSettings, mergeStoredKey } from "../src/lib/settings";
+import { tmpDbFile } from "./tmp";
 
 const req = (headers: Record<string, string>, body?: string) =>
   new Request("http://localhost:3000/api/x", { method: "POST", headers: { host: "localhost:3000", ...(body ? { "content-length": String(body.length) } : {}), ...headers }, body });

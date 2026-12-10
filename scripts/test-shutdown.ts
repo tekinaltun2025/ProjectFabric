@@ -11,11 +11,12 @@ import os from "node:os";
 import net from "node:net";
 import path from "node:path";
 import { startFakeLlm } from "./fake-llm";
+import { mkTmp } from "./tmp";
 
 const ROOT = path.join(__dirname, "..");
 const BASE = "http://127.0.0.1:3100";
 const PASSWORD = "kapanis-parolasi-42";
-const tmp = fs.mkdtempSync(path.join(os.tmpdir(), "studio-shutdown-"));
+const tmp = mkTmp("studio-shutdown-");
 const dbPath = path.join(tmp, "kapanis.db");
 const outside = path.join(tmp, "out");
 const AGENT = path.join(__dirname, "fake-agent.mjs");

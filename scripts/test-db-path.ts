@@ -3,8 +3,9 @@ import assert from "node:assert/strict";
 import fs from "node:fs";
 import os from "node:os";
 import path from "node:path";
+import { mkTmp } from "./tmp";
 
-const tmp = fs.mkdtempSync(path.join(os.tmpdir(), "studio-dbpath-"));
+const tmp = mkTmp("studio-dbpath-");
 const target = path.join(tmp, "x.db");
 process.env.STUDIO_DB_PATH = target;
 

@@ -10,10 +10,11 @@ import Database from "better-sqlite3";
 import { createDb } from "../src/lib/db";
 import { exportProject, importProject, parseExport, MAX_IMPORT_BYTES } from "../src/lib/export-import";
 import { ApiError } from "../src/lib/api-utils";
+import { mkTmp } from "./tmp";
 
 const sample = path.join(__dirname, "..", ".devdata", "ornek-gercek-veri.db");
 assert.ok(fs.existsSync(sample), ".devdata/ornek-gercek-veri.db yok");
-const tmp = fs.mkdtempSync(path.join(os.tmpdir(), "studio-expimp-"));
+const tmp = mkTmp("studio-expimp-");
 const srcPath = path.join(tmp, "kaynak.db");
 const dstPath = path.join(tmp, "bos.db");
 fs.copyFileSync(sample, srcPath);

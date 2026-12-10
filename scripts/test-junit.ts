@@ -5,6 +5,7 @@ import os from "node:os";
 import path from "node:path";
 import { MAX_JUNIT_BYTES, parseJUnit, readJUnitFile, validateResultFileSetting } from "../src/lib/runs/junit";
 import { failedNodeIds, nameMentionsNode } from "../src/lib/runs/test-store";
+import { mkTmp } from "./tmp";
 
 // 1) ayrıştırma: sonuçlar, varlıklar, CDATA, yorum, tek tırnak, iç içe suite
 {
@@ -42,7 +43,7 @@ import { failedNodeIds, nameMentionsNode } from "../src/lib/runs/test-store";
 
 // 2) güvenli dosya okuma
 {
-  const tmp = fs.mkdtempSync(path.join(os.tmpdir(), "studio-junit-"));
+  const tmp = mkTmp("studio-junit-");
   const ws = path.join(tmp, "ws");
   fs.mkdirSync(path.join(ws, "out"), { recursive: true });
   const ok = '<testsuite><testcase name="a"/></testsuite>';

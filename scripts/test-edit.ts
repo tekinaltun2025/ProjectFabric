@@ -4,7 +4,7 @@
 import assert from "node:assert/strict";
 import os from "node:os";
 import path from "node:path";
-if (!process.env.STUDIO_DB_PATH) process.env.STUDIO_DB_PATH = path.join(os.tmpdir(), `studio-test-edit-${process.pid}.db`);
+if (!process.env.STUDIO_DB_PATH) process.env.STUDIO_DB_PATH = tmpDbFile("studio-test-edit");
 
 import { startFakeLlm } from "./fake-llm";
 import { getDb } from "../src/lib/db";
@@ -13,6 +13,7 @@ import { ApiError } from "../src/lib/api-utils";
 import { createProject, iterateProject, acceptDraft, editProject, analyzeProject, listProjects, getVersions } from "../src/lib/projects";
 import { nodesToOps, makeNodeId, removeNodeFromWork, descendantIds, editSummary } from "../src/lib/edit-ops";
 import type { StructureNode } from "../src/lib/types";
+import { tmpDbFile } from "./tmp";
 
 const sqlite = () => (getDb() as unknown as { $client: import("better-sqlite3").Database }).$client;
 const n = (id: string, parentId: string | null = "root"): StructureNode => ({ id, parentId, type: "feature", title: id, description: "", priority: "medium", status: "planned" });

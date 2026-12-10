@@ -7,8 +7,9 @@ import fs from "node:fs";
 import os from "node:os";
 import path from "node:path";
 import { runBackup } from "./backup";
+import { mkTmp } from "./tmp";
 
-const tmp = fs.mkdtempSync(path.join(os.tmpdir(), "studio-backup-"));
+const tmp = mkTmp("studio-backup-");
 const sample = path.join(process.cwd(), ".devdata", "ornek-gercek-veri.db");
 assert.ok(fs.existsSync(sample), ".devdata/ornek-gercek-veri.db yok");
 const src = path.join(tmp, "kaynak.db");

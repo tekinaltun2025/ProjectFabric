@@ -11,13 +11,14 @@ import Database from "better-sqlite3";
 import { createDb } from "../src/lib/db";
 import { computeProjectDiff, type ProjectDiff } from "../src/lib/diff";
 import { normalizeStructure, structureSchema, type Structure } from "../src/lib/types";
+import { mkTmp } from "./tmp";
 
 const sample = path.join(__dirname, "..", ".devdata", "ornek-gercek-veri.db");
 if (!fs.existsSync(sample)) {
   console.log("ATLANDI: .devdata/ornek-gercek-veri.db yok (git'ten hariç; yalnız çalışma kopyasında bulunur)");
   process.exit(0);
 }
-const tmp = fs.mkdtempSync(path.join(os.tmpdir(), "studio-legacy-"));
+const tmp = mkTmp("studio-legacy-");
 const copy = path.join(tmp, "kopya.db");
 fs.copyFileSync(sample, copy);
 for (const ext of ["-wal", "-shm"]) if (fs.existsSync(sample + ext)) fs.copyFileSync(sample + ext, copy + ext);

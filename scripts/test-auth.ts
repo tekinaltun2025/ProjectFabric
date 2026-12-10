@@ -6,13 +6,14 @@ import os from "node:os";
 import path from "node:path";
 import Database from "better-sqlite3";
 
-const tmp = fs.mkdtempSync(path.join(os.tmpdir(), "studio-auth-"));
+const tmp = mkTmp("studio-auth-");
 process.env.STUDIO_DB_PATH = path.join(tmp, "a.db");
 const PW = "test-parolasi-9876";
 
 import { hashPassword, verifyPasswordHash, checkLocalPassword, hasLocalPassword } from "../src/lib/local-auth";
 import { safeCallback } from "../src/lib/safe-callback";
 import { lockedFor, recordFailure, recordSuccess, resetThrottle } from "../src/lib/login-throttle";
+import { mkTmp } from "./tmp";
 
 // Özet: tuzlu, doğrulanır, yanlış parola ve bozuk özet reddedilir.
 const h1 = hashPassword(PW);

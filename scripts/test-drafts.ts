@@ -9,7 +9,7 @@ import fs from "node:fs";
 import os from "node:os";
 import path from "node:path";
 
-const dbPath = process.env.STUDIO_DB_PATH ?? path.join(os.tmpdir(), `studio-test-drafts-${process.pid}.db`);
+const dbPath = process.env.STUDIO_DB_PATH ?? tmpDbFile("studio-test-drafts");
 process.env.STUDIO_DB_PATH = dbPath;
 process.env.LLM_RETRY_BASE_MS = "20";
 const sample = path.join(__dirname, "..", ".devdata", "ornek-gercek-veri.db");
@@ -29,6 +29,7 @@ import {
 import { startClarify, commitClarify } from "../src/lib/clarify";
 import { getActiveClarify } from "../src/lib/clarify-store";
 import { eq } from "drizzle-orm";
+import { tmpDbFile } from "./tmp";
 
 const sqlite = () => (getDb() as unknown as { $client: import("better-sqlite3").Database }).$client;
 const count = (sql: string, ...a: unknown[]) => (sqlite().prepare(sql).get(...a) as { n: number }).n;

@@ -9,7 +9,7 @@ import fs from "node:fs";
 import os from "node:os";
 import path from "node:path";
 
-const tmp = fs.mkdtempSync(path.join(os.tmpdir(), "studio-agents-"));
+const tmp = mkTmp("studio-agents-");
 const home = path.join(tmp, "home");
 fs.mkdirSync(home);
 process.env.HOME = home; // os.homedir() bunu okur: gerçek ev dizinine dokunulmaz
@@ -29,6 +29,7 @@ import { getDb, schema } from "../src/lib/db";
 import { createProject } from "../src/lib/projects";
 import { emptyStructure, type Structure } from "../src/lib/types";
 import { ApiError } from "../src/lib/api-utils";
+import { mkTmp } from "./tmp";
 
 const git = (cwd: string, ...a: string[]) => execFileSync("git", ["-c", "user.name=t", "-c", "user.email=t@t", ...a], { cwd, encoding: "utf8" });
 const mkRepo = (dir: string, commit = true) => {

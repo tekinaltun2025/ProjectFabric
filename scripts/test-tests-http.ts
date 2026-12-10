@@ -10,11 +10,12 @@ import fs from "node:fs";
 import os from "node:os";
 import path from "node:path";
 import { startFakeLlm } from "./fake-llm";
+import { mkTmp } from "./tmp";
 
 const ROOT = path.join(__dirname, "..");
 const BASE = "http://127.0.0.1:3100";
 const PASSWORD = "tests-http-parolasi-42";
-const tmp = fs.mkdtempSync(path.join(os.tmpdir(), "studio-tests-http-"));
+const tmp = mkTmp("studio-tests-http-");
 const dbPath = path.join(tmp, "http.db");
 const runsDir = path.join(tmp, "runs");
 const AGENT = path.join(__dirname, "fake-agent.mjs");

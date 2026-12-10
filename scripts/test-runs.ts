@@ -8,7 +8,7 @@ import fs from "node:fs";
 import os from "node:os";
 import path from "node:path";
 
-const tmp = fs.mkdtempSync(path.join(os.tmpdir(), "studio-runs-"));
+const tmp = mkTmp("studio-runs-");
 const runsDir = path.join(tmp, "runs");
 process.env.STUDIO_RUNS_DIR = runsDir;
 process.env.STUDIO_KILL_GRACE_MS = "400";
@@ -29,6 +29,7 @@ import { dirtyPaths, headCommit } from "../src/lib/runs/git";
 import { getDb, schema } from "../src/lib/db";
 import { eq } from "drizzle-orm";
 import type { StructureNode } from "../src/lib/types";
+import { mkTmp } from "./tmp";
 
 const U = "local";
 const AGENT = path.join(__dirname, "fake-agent.mjs");

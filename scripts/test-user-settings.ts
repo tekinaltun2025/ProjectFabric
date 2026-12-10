@@ -1,10 +1,11 @@
 import os from "node:os";
 import path from "node:path";
 // Yanlışlıkla canlı veritabanına yazmasın: yol verilmediyse geçici dosya kullan.
-if (!process.env.STUDIO_DB_PATH) process.env.STUDIO_DB_PATH = path.join(os.tmpdir(), `studio-test-settings-${process.pid}.db`);
+if (!process.env.STUDIO_DB_PATH) process.env.STUDIO_DB_PATH = tmpDbFile("studio-test-settings");
 import { getSettings, saveSettings } from "../src/lib/settings";
 import { getDb, schema } from "../src/lib/db";
 import { eq } from "drizzle-orm";
+import { tmpDbFile } from "./tmp";
 const uid = "__test_user__";
 const K = "TESTKEY123XYZ";
 const def = getSettings(uid);

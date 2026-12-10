@@ -5,7 +5,7 @@
 import assert from "node:assert/strict";
 import os from "node:os";
 import path from "node:path";
-if (!process.env.STUDIO_DB_PATH) process.env.STUDIO_DB_PATH = path.join(os.tmpdir(), `studio-test-delta-${process.pid}.db`);
+if (!process.env.STUDIO_DB_PATH) process.env.STUDIO_DB_PATH = tmpDbFile("studio-test-delta");
 
 import { startFakeLlm } from "./fake-llm";
 import { buildDeltaInput } from "../src/lib/delta";
@@ -14,6 +14,7 @@ import { saveSettings } from "../src/lib/settings";
 import { ApiError } from "../src/lib/api-utils";
 import { createProject, iterateProject, acceptDraft, editProject, generatePrompt, getProjectDetail, DELTA_NEEDS_TWO_VERSIONS } from "../src/lib/projects";
 import type { Structure, StructureNode } from "../src/lib/types";
+import { tmpDbFile } from "./tmp";
 
 const node = (id: string, over: Partial<StructureNode> = {}): StructureNode => ({
   id, parentId: "root", type: "feature", title: `Başlık ${id}`, description: `AÇIKLAMA-${id}`, priority: "medium", status: "planned", ...over,

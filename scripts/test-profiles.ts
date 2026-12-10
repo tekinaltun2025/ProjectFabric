@@ -7,7 +7,7 @@ import fs from "node:fs";
 import os from "node:os";
 import path from "node:path";
 
-const tmp = fs.mkdtempSync(path.join(os.tmpdir(), "studio-profiles-"));
+const tmp = mkTmp("studio-profiles-");
 if (!process.env.STUDIO_DB_PATH) process.env.STUDIO_DB_PATH = path.join(tmp, "t.db");
 
 import { startFakeLlm } from "./fake-llm";
@@ -18,6 +18,7 @@ import { preflightProfile, preflightSummary } from "../src/lib/agents/preflight"
 import { createProject } from "../src/lib/projects";
 import { getDb, schema } from "../src/lib/db";
 import { eq } from "drizzle-orm";
+import { mkTmp } from "./tmp";
 
 const rejects = (fn: () => unknown, status: number, re: RegExp, label: string) =>
   assert.throws(fn, (e: unknown) => e instanceof ApiError && e.status === status && re.test(e.message), label);

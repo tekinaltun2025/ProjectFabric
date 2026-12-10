@@ -9,11 +9,12 @@ import fs from "node:fs";
 import os from "node:os";
 import path from "node:path";
 import { startFakeLlm } from "./fake-llm";
+import { mkTmp } from "./tmp";
 
 const ROOT = path.join(__dirname, "..");
 const BASE = "http://127.0.0.1:3100";
 const PASSWORD = "runs-http-parolasi-42";
-const tmp = fs.mkdtempSync(path.join(os.tmpdir(), "studio-runs-http-"));
+const tmp = mkTmp("studio-runs-http-");
 const dbPath = path.join(tmp, "http.db");
 const runsDir = path.join(tmp, "runs");
 const outside = path.join(tmp, "out");

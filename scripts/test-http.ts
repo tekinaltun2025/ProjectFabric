@@ -12,12 +12,13 @@ import os from "node:os";
 import path from "node:path";
 import Database from "better-sqlite3";
 import { startFakeLlm } from "./fake-llm";
+import { mkTmp } from "./tmp";
 
 const ROOT = path.join(__dirname, "..");
 const BASE = "http://127.0.0.1:3100";
 const FAKE = "http://127.0.0.1:3101";
 const PASSWORD = "http-test-parolasi-42";
-const tmp = fs.mkdtempSync(path.join(os.tmpdir(), "studio-http-"));
+const tmp = mkTmp("studio-http-");
 const dbPath = path.join(tmp, "http.db");
 const node = process.execPath;
 const nextBin = path.join(ROOT, "node_modules", "next", "dist", "bin", "next");
