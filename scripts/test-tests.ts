@@ -160,7 +160,8 @@ async function main() {
       assert.equal(listTestRuns(p.id)[0].status, "passed");
       assert.deepEqual(testHealth(p.id, JSON.parse(getLatestVersion(p.id)!.structureJson)), { ...testHealth(p.id, null), brokenNodeIds: [] });
       void okTest;
-      fs.writeFileSync(path.join(repo, "broken.flag"), "1");
+      const first = d.taskNodeIds[0]; // broken.flag: içindeki düğümün testi kalır
+      fs.writeFileSync(path.join(repo, "broken.flag"), first);
       await startTestRun(p.id, U);
       await idle();
       const bad = listTestRuns(p.id)[0];
@@ -169,7 +170,6 @@ async function main() {
       const h = testHealth(p.id, JSON.parse(getLatestVersion(p.id)!.structureJson));
       assert.equal(h.failing, true);
       assert.equal(h.nodeLevel, true);
-      const first = d.taskNodeIds[0]; // sahte ajan broken.flag varken ilk düğümün testini kalan yapar
       assert.deepEqual(h.brokenNodeIds, [first], "yalnız testi kalan ve daha önce verified olan düğüm 'bozuldu'");
       assert.equal(listProjects(undefined, U).find((x) => x.id === p.id)!.testsFailing, true, "dashboard uyarısı");
       assert.equal(getProjectDetail(p.id, U).testHealth.brokenNodeIds[0], first);
