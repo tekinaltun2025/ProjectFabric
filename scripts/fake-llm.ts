@@ -3,7 +3,7 @@
  *   Elle çalıştırma: npx tsx scripts/fake-llm.ts [port]   (varsayılan STUDIO_TEST_LLM_PORT ya da 3101)
  *   Kod içinden:     const llm = await startFakeLlm(LLM_PORT)
  *
- * Uçlar: POST /chat/completions, GET /models
+ * Uçlar: POST /chat/completions, GET /models (ikisi de /v1 önekiyle de)
  * Denetim uçları:   POST /__control/scenario?name=...&delay=ms&fail=N&from=K&retryAfter=sn
  *                   POST /__control/reset      GET /__control/requests
  * Senaryolar: valid (varsayılan), bad-json, empty,
@@ -163,8 +163,10 @@ export function startFakeLlm(port = LLM_PORT): Promise<FakeLlm> {
       try { body = JSON.parse(Buffer.concat(chunks).toString("utf8")); } catch { /* gövde yok */ }
       requests.push({ method: req.method ?? "", url: url.pathname, authorization: (req.headers["authorization"] as string) ?? null, body });
       if (delayMs > 0) await new Promise((r) => setTimeout(r, delayMs));
-      if (url.pathname === "/models") return send(200, { data: [{ id: "fake-model" }, { id: "fake-coder" }] });
-      if (url.pathname !== "/chat/completions" || req.method !== "POST") return send(404, { error: { message: "yok" } });
+      // /v1 önekli adresler de çalışır (ör. base_url "http://127.0.0.1:3201/v1"); kayıtlı url değişmez.
+      const route = url.pathname.replace(/^\/v1(?=\/)/, "");
+      if (route === "/models") return send(200, { data: [{ id: "fake-model" }, { id: "fake-coder" }] });
+      if (route !== "/chat/completions" || req.method !== "POST") return send(404, { error: { message: "yok" } });
       served++;
       const wrap = (content: string) => send(200, { choices: [{ message: { content }, finish_reason: "stop" }] });
       if (scenario === "flaky-503") {
