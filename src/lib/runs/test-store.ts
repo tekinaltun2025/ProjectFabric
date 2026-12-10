@@ -101,12 +101,12 @@ export function latestTestForProject(projectId: string): Row | undefined {
 }
 
 /** Sunucu yeniden başlayınca "çalışıyor" görünen test kayıtları "yarıda kesildi" olur. */
-export function markTestsInterrupted(exceptId: string | null): number {
+export function markTestsInterrupted(exceptId: string | null, shutdown = false): number {
   const rows = getDb().select().from(schema.testRuns).where(eq(schema.testRuns.status, "running")).all();
   let n = 0;
   for (const r of rows) {
     if (r.id === exceptId) continue;
-    updateTestRun(r.id, { status: "interrupted", endedAt: now(), errorMessage: "Sunucu yeniden başladı; test yarıda kesildi." });
+    updateTestRun(r.id, { status: "interrupted", endedAt: now(), errorMessage: shutdown ? "Sunucu kapandı; test yarıda kesildi." : "Sunucu yeniden başladı; test yarıda kesildi." });
     n++;
   }
   return n;

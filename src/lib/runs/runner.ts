@@ -41,7 +41,7 @@ interface Active {
   chainStopped: boolean;
 }
 
-const g = globalThis as unknown as { __activeRun?: Active | null; __runStarting?: boolean };
+const g = globalThis as unknown as { __activeRun?: Active | null; __runStarting?: boolean; __shuttingDown?: boolean };
 
 export const getActiveRun = (): { runId: string | null; projectId: string; testRunId: string | null } | null =>
   g.__activeRun ? { runId: g.__activeRun.runId, projectId: g.__activeRun.projectId, testRunId: g.__activeRun.testRunId } : null;
@@ -67,6 +67,20 @@ export function killActiveRunNow(): void {
   const a = g.__activeRun;
   if (!a?.proc) return;
   killGroup(a.proc.pid, "SIGKILL");
+}
+
+/**
+ * Kapanış (SIGTERM/SIGINT): etkin süreç grubu öldürülür, "çalışıyor" kayıtları hemen "yarıda kesildi" olur.
+ * Bayrak kalkmaz: ölen sürecin bitiş işleyicileri kaydı "başarısız" diye ezmez, yeni çalıştırma başlamaz. Tekrar çağrılabilir.
+ */
+export function shutdownRuns(): void {
+  g.__shuttingDown = true;
+  killActiveRunNow();
+  try {
+    markInterrupted(null, null, true);
+  } catch {
+    // kapanışta hata yutulur; açılış kurtarması aynı işi yapar
+  }
 }
 
 /**
@@ -253,6 +267,7 @@ function commitAgentLaunch(ctx: AgentCtx, p: Prepared, meta: RoundMeta, active: 
 }
 
 export async function startRun(projectId: string, userId: string): Promise<RunDto> {
+  if (g.__shuttingDown) throw new ApiError("Sunucu kapanıyor.", 503);
   if (g.__activeRun || g.__runStarting) throw new ApiError("Başka bir kodlama ya da test çalıştırması sürüyor. Bitmesini bekleyin ya da durdurun.", 409);
   g.__runStarting = true;
   try {
@@ -283,6 +298,7 @@ export async function startRun(projectId: string, userId: string): Promise<RunDt
 
 /** Ajan süreci bitti: kaydı kapat, sonuç bloğunu işle, gerekirse testi başlat. */
 async function onAgentEnd(ctx: AgentCtx, a: Active, p: Prepared, o: ProcOutcome): Promise<void> {
+  if (g.__shuttingDown) return; // kayıt kapanışta zaten "yarıda kesildi" yapıldı
   let willTest = false;
   try {
     let endCommit: string | null = null;
@@ -444,6 +460,7 @@ async function runTestPhase(ctx: TestCtx, a: Active, runId: string | null, o: Te
 
 async function finishTest(ctx: TestCtx, a: Active, runId: string | null, testRunId: string, fd: number, startedAt: number, o: TestPhaseOpts, r: ProcOutcome): Promise<void> {
   a.proc = null;
+  if (g.__shuttingDown) return;
   let status: TestStatus;
   let message: string | null = null;
   // Sonuç YALNIZ çıkış kodundan: 0 = geçti. Ajanın ya da çıktının "geçti" demesi sayılmaz.

@@ -115,13 +115,13 @@ export function updateRun(id: string, set: Partial<Row>): void {
 }
 
 /** Sunucu yeniden başlayınca "çalışıyor" görünen kayıtlar "yarıda kesildi" olur (etkin çalıştırma hariç). */
-export function markInterrupted(exceptRunId: string | null, exceptTestId: string | null = null): number {
+export function markInterrupted(exceptRunId: string | null, exceptTestId: string | null = null, shutdown = false): number {
   const live = or(eq(schema.agentRuns.status, "running"), eq(schema.agentRuns.status, "testing"));
   const where = exceptRunId ? and(live, ne(schema.agentRuns.id, exceptRunId)) : live;
   const n = getDb()
     .update(schema.agentRuns)
-    .set({ status: "interrupted", endedAt: now(), errorMessage: "Sunucu yeniden başladı; çalıştırma yarıda kesildi." })
+    .set({ status: "interrupted", endedAt: now(), errorMessage: shutdown ? "Sunucu kapandı; çalıştırma yarıda kesildi." : "Sunucu yeniden başladı; çalıştırma yarıda kesildi." })
     .where(where)
     .run().changes;
-  return n + markTestsInterrupted(exceptTestId);
+  return n + markTestsInterrupted(exceptTestId, shutdown);
 }

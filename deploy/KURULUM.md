@@ -112,7 +112,8 @@ Ek kurulum komutu gerekmez; yeni tablolar ilk açılışta eklenir. Bilmen gerek
 - Servisin `PATH`'i dardır (`~/.local/bin:/usr/local/bin:/usr/bin:/bin`). Ajan başka yere kuruluysa (ör. npm genel klasörü) Ayarlar'da komutun TAM yolunu gir.
 - Her ajan ayrıca kurulu ve giriş yapılmış olmalı (Claude Code için bir kez `claude`). Ajan kendi hesabıyla çalışır; ücret ve kota o sağlayıcıya aittir.
 - Bellek sınırı `systemd-run --user --scope` ile uygulanır (varsayılan 8G). Servis kullanıcı oturumu dışında çalışıyorsa sarma başarısız olabilir; o durumda Ayarlar'dan bellek sınırını kapat.
-- Servis yeniden başlarken (SIGTERM) çalışan ajanın süreç grubu öldürülür; kayıt "yarıda kesildi" olur.
+- Servis durdurulurken (SIGTERM ya da SIGINT) sırayla: çalışan ajan/test süreç grubu öldürülür, kayıt "yarıda kesildi" olur, WAL dosyası ana veritabanına işlenir; süreç en geç 3 sn içinde çıkar (açık canlı akış ya da yarım kalmış istek olsa bile). Önceki sürümde açık bağlantı süreci asılı bırakıyor, `systemctl restart` uzun sürüp sonunda SIGKILL ile bitiyordu.
+- Unit dosyasına `TimeoutStopSec=10` yazman önerilir (varsayılan 90 sn; uygulama zaten 3 sn içinde çıkar, takılma olursa 10 sn sonra SIGKILL gelir). Unit dosyası bu depoda değil; `~/.config/systemd/user/proje-evrim.service` içine `[Service]` bölümüne ekle, sonra `systemctl --user daemon-reload`.
 - Yeni sütun ve tablo (`project_workspaces.model_profile_id`, `agent_model_profiles`) ilk açılışta eklemeli olarak eklenir; mevcut satırlar değişmez.
 - Ayarlar > "Kod ajanı" sekmesinden ajan seçilir, izin düzeyi ve sınırlar girilir. "Tüm izinleri atla" seçilince uyarı çıkar ve ayrıca onay kutusu ister.
 - Claude Code için üçüncü izin düzeyi "Dosya düzenle + izinli komutlar" vardır: Ayarlar'a komut önekleri satır satır yazılır (ör. derleme ve test komutları). Yazılan komutlar çalışma klasörü sınırı dışına da yazabilir; yalnız güvendiğin komutları ekle.
