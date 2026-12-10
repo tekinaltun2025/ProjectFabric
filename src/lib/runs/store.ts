@@ -1,12 +1,14 @@
-import { and, desc, eq, ne } from "drizzle-orm";
+import { and, desc, eq, ne, or } from "drizzle-orm";
 import { getDb, schema } from "../db";
 import { ApiError, now } from "../api-utils";
 import { logSize } from "./log";
+import { latestTestForRun, markTestsInterrupted, testRunDto, type TestRunDto } from "./test-store";
 
-export type RunStatus = "running" | "done" | "failed" | "stopped" | "timeout" | "interrupted" | "accepted" | "reverted";
+export type RunStatus = "running" | "testing" | "done" | "failed" | "stopped" | "timeout" | "interrupted" | "accepted" | "reverted";
 
 export const STATUS_LABEL: Record<RunStatus, string> = {
   running: "çalışıyor",
+  testing: "test çalışıyor",
   done: "bitti",
   failed: "kaldı",
   stopped: "durduruldu",
@@ -37,13 +39,37 @@ export interface RunDto {
   reportedDone: string[];
   reportedNotes: string;
   logSize: number;
+  /** T-05: önceki tur (düzeltme turlarında), tur numarası (1 = ilk), zincir için izin verilen en çok düzeltme turu. */
+  parentRunId: string | null;
+  round: number;
+  maxFixRounds: number;
+  /** Zincirin (bu tur dahil önceki turların) bildirdiği tamamlanan düğümlerin birleşimi. */
+  chainReportedDone: string[];
+  /** Bu çalıştırmaya bağlı en son test çalıştırması (T-03). */
+  latestTest: TestRunDto | null;
 }
 
 type Row = typeof schema.agentRuns.$inferSelect;
 const iso = (ms: number) => new Date(ms).toISOString();
 
+/** Zincir: bu tur ve önceki turlar (en yeniden en eskiye). Döngüye karşı sınırlı. */
+function chainRows(r: Row): Row[] {
+  const out: Row[] = [r];
+  let cur = r;
+  while (cur.parentRunId && out.length < 50) {
+    const p = getDb().select().from(schema.agentRuns).where(eq(schema.agentRuns.id, cur.parentRunId)).get();
+    if (!p) break;
+    out.push(p);
+    cur = p;
+  }
+  return out;
+}
+
 export function runDto(r: Row): RunDto {
   const status = r.status as RunStatus;
+  const done = new Set<string>();
+  for (const c of chainRows(r)) for (const id of JSON.parse(c.reportedDoneJson) as string[]) done.add(id);
+  const lt = latestTestForRun(r.id);
   return {
     id: r.id,
     projectId: r.projectId,
@@ -62,6 +88,11 @@ export function runDto(r: Row): RunDto {
     reportedDone: JSON.parse(r.reportedDoneJson) as string[],
     reportedNotes: r.reportedNotes,
     logSize: logSize(r.logPath),
+    parentRunId: r.parentRunId,
+    round: r.round,
+    maxFixRounds: r.maxFixRounds,
+    chainReportedDone: [...done],
+    latestTest: lt ? testRunDto(lt) : null,
   };
 }
 
@@ -84,13 +115,13 @@ export function updateRun(id: string, set: Partial<Row>): void {
 }
 
 /** Sunucu yeniden başlayınca "çalışıyor" görünen kayıtlar "yarıda kesildi" olur (etkin çalıştırma hariç). */
-export function markInterrupted(exceptRunId: string | null): number {
-  const where = exceptRunId
-    ? and(eq(schema.agentRuns.status, "running"), ne(schema.agentRuns.id, exceptRunId))
-    : eq(schema.agentRuns.status, "running");
-  return getDb()
+export function markInterrupted(exceptRunId: string | null, exceptTestId: string | null = null): number {
+  const live = or(eq(schema.agentRuns.status, "running"), eq(schema.agentRuns.status, "testing"));
+  const where = exceptRunId ? and(live, ne(schema.agentRuns.id, exceptRunId)) : live;
+  const n = getDb()
     .update(schema.agentRuns)
     .set({ status: "interrupted", endedAt: now(), errorMessage: "Sunucu yeniden başladı; çalıştırma yarıda kesildi." })
     .where(where)
     .run().changes;
+  return n + markTestsInterrupted(exceptTestId);
 }

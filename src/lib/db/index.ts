@@ -140,6 +140,42 @@ CREATE TABLE IF NOT EXISTS agent_model_profiles (
   api_key TEXT NOT NULL DEFAULT '',
   created_at INTEGER NOT NULL
 );
+-- Faz 5 (test aşaması): uygulamanın çalıştırdığı test komutu kayıtları, düğüm-test eşlemesi, elle kontrol listesi.
+CREATE TABLE IF NOT EXISTS test_runs (
+  id TEXT PRIMARY KEY,
+  agent_run_id TEXT,
+  project_id TEXT NOT NULL REFERENCES projects(id) ON DELETE CASCADE,
+  status TEXT NOT NULL,
+  exit_code INTEGER,
+  duration_ms INTEGER,
+  log_path TEXT NOT NULL,
+  command TEXT NOT NULL DEFAULT '',
+  error_message TEXT,
+  result_json TEXT,
+  started_at INTEGER NOT NULL,
+  ended_at INTEGER,
+  created_at INTEGER NOT NULL
+);
+CREATE INDEX IF NOT EXISTS idx_test_runs_project ON test_runs(project_id, created_at);
+CREATE INDEX IF NOT EXISTS idx_test_runs_agent ON test_runs(agent_run_id);
+CREATE TABLE IF NOT EXISTS node_tests (
+  project_id TEXT NOT NULL REFERENCES projects(id) ON DELETE CASCADE,
+  node_id TEXT NOT NULL,
+  test_name TEXT NOT NULL,
+  last_seen_run_id TEXT,
+  updated_at INTEGER NOT NULL,
+  PRIMARY KEY (project_id, node_id, test_name)
+);
+CREATE TABLE IF NOT EXISTS manual_checks (
+  id TEXT PRIMARY KEY,
+  project_id TEXT NOT NULL REFERENCES projects(id) ON DELETE CASCADE,
+  version_id TEXT NOT NULL,
+  node_id TEXT NOT NULL,
+  text TEXT NOT NULL,
+  checked INTEGER NOT NULL DEFAULT 0,
+  checked_at INTEGER
+);
+CREATE UNIQUE INDEX IF NOT EXISTS uq_manual_check ON manual_checks(project_id, version_id, node_id, text);
 CREATE TABLE IF NOT EXISTS auth_credentials (
   id TEXT PRIMARY KEY,
   password_hash TEXT NOT NULL,
@@ -170,6 +206,21 @@ export function createDb(filePath?: string) {
   const wsCols = sqlite.pragma("table_info(project_workspaces)") as { name: string }[];
   if (!wsCols.some((c) => c.name === "model_profile_id")) {
     sqlite.exec("ALTER TABLE project_workspaces ADD COLUMN model_profile_id TEXT");
+  }
+  // Faz 5: proje bazında test komutu ve (isteğe bağlı) JUnit sonuç dosyası; ajan çalıştırmalarında düzeltme turu bağı.
+  for (const [col, ddl] of [
+    ["test_command", "ALTER TABLE project_workspaces ADD COLUMN test_command TEXT"],
+    ["test_result_file", "ALTER TABLE project_workspaces ADD COLUMN test_result_file TEXT"],
+  ] as const) {
+    if (!wsCols.some((c) => c.name === col)) sqlite.exec(ddl);
+  }
+  const arCols = sqlite.pragma("table_info(agent_runs)") as { name: string }[];
+  for (const [col, ddl] of [
+    ["parent_run_id", "ALTER TABLE agent_runs ADD COLUMN parent_run_id TEXT"],
+    ["round", "ALTER TABLE agent_runs ADD COLUMN round INTEGER NOT NULL DEFAULT 1"],
+    ["max_fix_rounds", "ALTER TABLE agent_runs ADD COLUMN max_fix_rounds INTEGER NOT NULL DEFAULT 0"],
+  ] as const) {
+    if (!arCols.some((c) => c.name === col)) sqlite.exec(ddl);
   }
   // Misafir ayarlarını eski 'default' satırından 'local'e taşı (mevcut yapılandırma korunur).
   sqlite.exec(

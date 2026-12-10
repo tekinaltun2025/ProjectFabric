@@ -1,4 +1,4 @@
-import { sqliteTable, text, integer, real, uniqueIndex } from "drizzle-orm/sqlite-core";
+import { sqliteTable, text, integer, real, uniqueIndex, primaryKey } from "drizzle-orm/sqlite-core";
 
 /** User — Google ile giriş yapan kullanıcılar (misafir = "local") */
 export const users = sqliteTable("users", {
@@ -120,6 +120,10 @@ export const projectWorkspaces = sqliteTable("project_workspaces", {
   agentId: text("agent_id"),
   /** K-02b: seçili model bağlantısı (agent_model_profiles.id); null = yok. */
   modelProfileId: text("model_profile_id"),
+  /** T-03: uygulamanın çalıştıracağı test komutu ("npm test", "node test.mjs"); boş = test aşaması yok. */
+  testCommand: text("test_command"),
+  /** T-06: isteğe bağlı JUnit XML yolu (çalışma klasörüne göreli); düğüm düzeyinde sonuç için. */
+  testResultFile: text("test_result_file"),
   createdAt: integer("created_at").notNull(),
   updatedAt: integer("updated_at").notNull(),
 });
@@ -161,4 +165,52 @@ export const agentRuns = sqliteTable("agent_runs", {
   taskNodeIdsJson: text("task_node_ids_json").notNull().default("[]"),
   reportedDoneJson: text("reported_done_json").notNull().default("[]"),
   reportedNotes: text("reported_notes").notNull().default(""),
+  /** T-05: düzeltme turunda önceki tur; ilk çalıştırmada null. */
+  parentRunId: text("parent_run_id"),
+  /** T-05: tur numarası (1 = ilk çalıştırma). */
+  round: integer("round").notNull().default(1),
+  /** T-05: bu zincir için izin verilen en çok düzeltme turu (çalıştırma başladığındaki ayar). */
+  maxFixRounds: integer("max_fix_rounds").notNull().default(0),
+});
+
+/** Uygulamanın çalıştırdığı test komutu kayıtları (T-03). Sonuç yalnız çıkış kodundan: 0 = geçti. */
+export const testRuns = sqliteTable("test_runs", {
+  id: text("id").primaryKey(),
+  agentRunId: text("agent_run_id"),
+  projectId: text("project_id").notNull(),
+  status: text("status").notNull(), // running | passed | failed | timeout | stopped | error | interrupted
+  exitCode: integer("exit_code"),
+  durationMs: integer("duration_ms"),
+  logPath: text("log_path").notNull(),
+  command: text("command").notNull().default(""),
+  errorMessage: text("error_message"),
+  /** T-06: JUnit sonucu (JSON) ya da null. */
+  resultJson: text("result_json"),
+  startedAt: integer("started_at").notNull(),
+  endedAt: integer("ended_at"),
+  createdAt: integer("created_at").notNull(),
+});
+
+/** T-06: düğüm-test eşlemesi (T-02 sonuç bloğundaki `tests` alanından). */
+export const nodeTests = sqliteTable(
+  "node_tests",
+  {
+    projectId: text("project_id").notNull(),
+    nodeId: text("node_id").notNull(),
+    testName: text("test_name").notNull(),
+    lastSeenRunId: text("last_seen_run_id"),
+    updatedAt: integer("updated_at").notNull(),
+  },
+  (t) => [primaryKey({ columns: [t.projectId, t.nodeId, t.testName] })]
+);
+
+/** T-08: elle test listesi. */
+export const manualChecks = sqliteTable("manual_checks", {
+  id: text("id").primaryKey(),
+  projectId: text("project_id").notNull(),
+  versionId: text("version_id").notNull(),
+  nodeId: text("node_id").notNull(),
+  text: text("text").notNull(),
+  checked: integer("checked").notNull().default(0),
+  checkedAt: integer("checked_at"),
 });

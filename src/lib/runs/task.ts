@@ -100,6 +100,59 @@ export function buildTaskText(prev: Structure | null, next: Structure, projectTi
   return { text: out.join("\n"), nodeIds, empty, counts: d.counts };
 }
 
+/** Terminal renk/imleç kaçış dizilerini temizler (test çıktısı ajana düz metin olarak gider). */
+export const stripAnsi = (s: string): string => s.replace(/\u001b\[[0-9;?]*[ -/]*[@-~]/g, "").replace(/\u001b\][^\u0007]*\u0007/g, "");
+
+export interface FixTaskInput {
+  projectTitle: string;
+  /** Bu düzeltme turunun numarası (1 = ilk düzeltme) ve izin verilen en çok tur. */
+  fixRound: number;
+  maxFixRounds: number;
+  /** Görevdeki düğümler (kimlik, başlık, ölçütler). */
+  nodes: StructureNode[];
+  testCommand: string;
+  /** "kaldı" | "zaman aşımı" vb. ve çıkış kodu. */
+  statusLabel: string;
+  exitCode: number | null;
+  /** Test çıktısının son bölümü (satırlar). */
+  tailLines: string[];
+}
+
+/**
+ * T-05 düzeltme turu görevi: testler kalınca AYNI ajana, AYNI klasörde verilir. Çıktının son bölümü + "testleri silme, gevşetme".
+ * Çıktı, içinde ``` geçse bile bozulmasın diye değişken uzunlukta çit içine alınır.
+ */
+export function buildFixTaskText(i: FixTaskInput): string {
+  const tail = stripAnsi(i.tailLines.join("\n")).replace(/\r/g, "");
+  const longest = Math.max(0, ...(tail.match(/`+/g) ?? []).map((m) => m.length));
+  const fence = "`".repeat(Math.max(3, longest + 1));
+  const out: string[] = [];
+  out.push(`# Düzeltme turu ${i.fixRound}/${i.maxFixRounds}: ${line(i.projectTitle)}`, "");
+  out.push(
+    `Önceki çalışmanın ardından uygulama test komutunu (\`${line(i.testCommand)}\`) kendisi çalıştırdı ve sonuç: **${i.statusLabel}**${i.exitCode !== null ? ` (çıkış kodu ${i.exitCode})` : ""}. Aşağıda test çıktısının son bölümü var.`,
+    "",
+    "## Yapman gerekenler",
+    "",
+    "- Kalan testlerin nedenini bul ve KODU düzelt; bu çalışma klasöründe, aynı depoda çalışıyorsun.",
+    "- Testleri SİLME, gevşetme, atlama (skip) ya da devre dışı bırakma; beklentileri zayıflatma. Yalnız test gerçekten yanlış bir şey bekliyorsa düzelt ve nedenini sonuç bloğunun `notes` alanında açıkla.",
+    "- Daha önce geçen testlerin geçmeye devam ettiğinden emin ol.",
+    "",
+    "## Test çıktısının son bölümü",
+    "",
+    fence,
+    tail || "(çıktı boş)",
+    fence,
+    ""
+  );
+  if (i.nodes.length) {
+    out.push("## Görevdeki düğümler ve kabul ölçütleri", "");
+    for (const n of i.nodes) out.push(`- \`${n.id}\` **${line(n.title)}**`, ...criteriaLines(n));
+    out.push("");
+  }
+  out.push(...resultBlockInstructions());
+  return out.join("\n");
+}
+
 export interface ParsedResult {
   found: boolean;
   done: string[];

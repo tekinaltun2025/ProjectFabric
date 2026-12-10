@@ -17,6 +17,7 @@ import { chatJson } from "./llm/json";
 import { reportStage, runWithStageReporter } from "./llm/stage";
 import { patchResultSchema, validatePatch, resolveStructure, removalsOf, removalKey, applyOps, OpsError, type Op, type StoredPatch } from "./ops";
 import { demoteVerified, editSummary } from "./edit-ops";
+import { projectsWithFailingTests, testHealth } from "./runs/test-store";
 import { buildDeltaInput } from "./delta";
 import {
   buildIterateMessages,
@@ -90,7 +91,7 @@ function requireModel(userId: string = GUEST_USER_ID) {
   return cfg;
 }
 
-function projectDto(p: typeof schema.projects.$inferSelect, latestScore: number | null = null, scoreTrend: ProjectDto["scoreTrend"] = []): ProjectDto {
+function projectDto(p: typeof schema.projects.$inferSelect, latestScore: number | null = null, scoreTrend: ProjectDto["scoreTrend"] = [], testsFailing = false): ProjectDto {
   return {
     id: p.id,
     title: p.title,
@@ -100,6 +101,7 @@ function projectDto(p: typeof schema.projects.$inferSelect, latestScore: number 
     currentVersionNumber: p.currentVersionNumber,
     latestScore,
     scoreTrend,
+    testsFailing,
   };
 }
 
@@ -147,7 +149,8 @@ export function listProjects(q?: string, userId: string = GUEST_USER_ID): Projec
     trend.get(r.projectId)!.set(r.version, r.score);
   }
   const trendOf = (id: string) => [...(trend.get(id) ?? [])].map(([version, score]) => ({ version, score })).sort((a, b) => a.version - b.version);
-  return filtered.map((p) => projectDto(p, latestScore.get(p.id) ?? null, trendOf(p.id)));
+  const failing = projectsWithFailingTests(filtered.map((p) => p.id));
+  return filtered.map((p) => projectDto(p, latestScore.get(p.id) ?? null, trendOf(p.id), failing.has(p.id)));
 }
 
 export function createProject(title: string, description: string, userId: string = GUEST_USER_ID): ProjectDto {
@@ -267,7 +270,17 @@ export function getProjectDetail(id: string, userId: string = GUEST_USER_ID): Pr
       contentMarkdown: g.contentMarkdown,
       createdAt: iso(g.createdAt),
     }));
-  return { project: projectDto(p), versions, analyses, suggestions, prompts, clarify: getActiveClarify(id), draft: getDraft(id) };
+  const latestStructure = versions.length ? versions[versions.length - 1].structure : null;
+  return {
+    project: projectDto(p),
+    versions,
+    analyses,
+    suggestions,
+    prompts,
+    clarify: getActiveClarify(id),
+    draft: getDraft(id),
+    testHealth: testHealth(id, latestStructure),
+  };
 }
 
 /** Sürüm satırını ve proje sayacını tek transaction içinde yazar (numara: max+1, sayaç geride kalsa da doğru). */

@@ -9,7 +9,11 @@ import { normalizeStructure, type Structure } from "../types";
 import { buildTaskText } from "./task";
 import type { VersionDto } from "../dto";
 import { changedFiles, fileDiff, headCommit, isAncestorOfHead, repoToplevel, resetToCommit, safeRepoRelative, type ChangedFile } from "./git";
+import { splitArgs } from "../agents/exec";
+import { validateResultFileSetting } from "./junit";
+import { nodesWithOpenManual } from "./records";
 import { getActiveRun } from "./runner";
+import { latestTestForRun } from "./test-store";
 import { FINISHED, getRunRow, latestRunRow, runDto, updateRun, type RunDto } from "./store";
 import { validateWorkspacePath } from "./workspace";
 
@@ -30,6 +34,10 @@ export interface WorkspaceDto {
   /** K-02b: seçili model bağlantısı (agent_model_profiles.id) ya da null. */
   modelProfileId: string | null;
   lastCodedVersionId: string | null;
+  /** T-03: uygulamanın çalıştıracağı test komutu ("" = test aşaması yok). */
+  testCommand: string;
+  /** T-06: isteğe bağlı JUnit XML yolu (çalışma klasörüne göreli); "" = yok. */
+  testResultFile: string;
   plan: WorkPlanDto;
 }
 
@@ -46,11 +54,25 @@ function workPlan(projectId: string, lastCodedVersionId: string | null, title: s
 export function getWorkspace(projectId: string, userId: string): WorkspaceDto | null {
   const project = getProjectRow(projectId, userId);
   const w = getDb().select().from(schema.projectWorkspaces).where(eq(schema.projectWorkspaces.projectId, projectId)).get();
-  return w ? { path: w.path, agentId: w.agentId, modelProfileId: w.modelProfileId, lastCodedVersionId: w.lastCodedVersionId, plan: workPlan(projectId, w.lastCodedVersionId, project.title) } : null;
+  return w
+    ? {
+        path: w.path,
+        agentId: w.agentId,
+        modelProfileId: w.modelProfileId,
+        lastCodedVersionId: w.lastCodedVersionId,
+        testCommand: w.testCommand ?? "",
+        testResultFile: w.testResultFile ?? "",
+        plan: workPlan(projectId, w.lastCodedVersionId, project.title),
+      }
+    : null;
 }
 
 /** Çalışma klasörünü tanımlar/günceller. `path` verilirse doğrulanır; `agentId: null` genel ayara döner. */
-export async function setWorkspace(projectId: string, userId: string, input: { path?: string; agentId?: string | null; modelProfileId?: string | null }): Promise<WorkspaceDto> {
+export async function setWorkspace(
+  projectId: string,
+  userId: string,
+  input: { path?: string; agentId?: string | null; modelProfileId?: string | null; testCommand?: string | null; testResultFile?: string | null }
+): Promise<WorkspaceDto> {
   getProjectRow(projectId, userId);
   if (getActiveRun()?.projectId === projectId) throw new ApiError("Çalıştırma sürerken çalışma klasörü değiştirilemez.", 409);
   const db = getDb();
@@ -58,10 +80,29 @@ export async function setWorkspace(projectId: string, userId: string, input: { p
   if (input.agentId && !getAdapter(input.agentId)) throw new ApiError(`Bilinmeyen kod ajanı: ${input.agentId}`, 400);
   if (input.modelProfileId) getProfileRow(userId, input.modelProfileId); // yoksa / başkasınınsa 404
   if (!cur && input.path === undefined) throw new ApiError("Çalışma klasörü yolu gerekli.", 400);
+  // T-03/T-06: komut kabuksuz bölünebilmeli (kayıtta doğrulanır, çalıştırmada aynı kural); sonuç dosyası göreli ve ".." içermez.
+  let testCommand: string | undefined;
+  if (input.testCommand !== undefined) {
+    testCommand = (input.testCommand ?? "").trim();
+    if (testCommand.length > 1000 || testCommand.includes("\0")) throw new ApiError("Test komutu geçersiz (en fazla 1000 karakter).", 400);
+    try {
+      splitArgs(testCommand);
+    } catch (e) {
+      throw new ApiError(`Test komutu: ${(e as Error).message}`, 400);
+    }
+  }
+  let testResultFile: string | undefined;
+  if (input.testResultFile !== undefined) {
+    try {
+      testResultFile = validateResultFileSetting(input.testResultFile ?? "");
+    } catch (e) {
+      throw new ApiError((e as Error).message, 400);
+    }
+  }
   const t = now();
   if (!cur) {
     const p = await validateWorkspacePath(input.path);
-    db.insert(schema.projectWorkspaces).values({ projectId, path: p, lastCodedVersionId: null, agentId: input.agentId ?? null, modelProfileId: input.modelProfileId ?? null, createdAt: t, updatedAt: t }).run();
+    db.insert(schema.projectWorkspaces).values({ projectId, path: p, lastCodedVersionId: null, agentId: input.agentId ?? null, modelProfileId: input.modelProfileId ?? null, testCommand: testCommand || null, testResultFile: testResultFile || null, createdAt: t, updatedAt: t }).run();
   } else {
     const set: Partial<typeof cur> = { updatedAt: t };
     if (input.path !== undefined) {
@@ -73,6 +114,8 @@ export async function setWorkspace(projectId: string, userId: string, input: { p
     }
     if (input.agentId !== undefined) set.agentId = input.agentId;
     if (input.modelProfileId !== undefined) set.modelProfileId = input.modelProfileId;
+    if (testCommand !== undefined) set.testCommand = testCommand || null;
+    if (testResultFile !== undefined) set.testResultFile = testResultFile || null;
     db.update(schema.projectWorkspaces).set(set).where(eq(schema.projectWorkspaces.projectId, projectId)).run();
   }
   return getWorkspace(projectId, userId)!;
@@ -107,29 +150,58 @@ export async function runFileDiff(projectId: string, runId: string, userId: stri
   return { path: rel, ...(await fileDiff(cwd, run.startCommit, rel)) };
 }
 
+export interface AcceptResult {
+  run: RunDto;
+  version: VersionDto | null;
+  /** Düğümlerin işlendiği durum: testler geçtiyse "verified", aksi hâlde "done". */
+  mode: "verified" | "done";
+  /** "Doğrulandı" olamayıp "Tamamlandı" yapılan düğümler ve nedeni (T-08). */
+  downgraded: { nodeId: string; reason: string }[];
+}
+
 /**
- * K-07 "Kabul et": seçilen düğümler LLM'siz tek yeni sürümde `done` olur (editProject), son kodlanan sürüm güncellenir.
- * `nodeIds` verilmezse ajanın bildirdikleri kullanılır. Hiç düğüm yoksa sürüm yazılmaz ama son kodlanan sürüm yine güncellenir.
+ * K-07 "Kabul et": seçilen düğümler LLM'siz tek yeni sürümde işlenir (editProject), son kodlanan sürüm güncellenir.
+ * Test komutu tanımlıysa (T-03): yalnız bu çalıştırmanın SON test çalıştırması geçtiyse kabul edilir ve düğümler `verified` olur;
+ * `force` ("Yine de kabul et") ile düğümler `done` olur. Düğümün elle test maddeleri varsa hepsi işaretli olmalı, değilse o düğüm `done` olur (T-08).
+ * Test komutu yoksa Faz 4 akışı: `done`. `nodeIds` verilmezse zincirin bildirdikleri kullanılır.
  */
-export async function acceptRun(projectId: string, runId: string, userId: string, nodeIds?: string[]): Promise<{ run: RunDto; version: VersionDto | null }> {
+export async function acceptRun(projectId: string, runId: string, userId: string, nodeIds?: string[], opts: { force?: boolean } = {}): Promise<AcceptResult> {
   getProjectRow(projectId, userId);
   const run = getRunRow(projectId, runId);
   if (!FINISHED.includes(run.status as never)) throw new ApiError("Yalnız bitmiş ve karara bağlanmamış çalıştırmalar kabul edilebilir.", 409);
+  if (latestRunRow(projectId)?.id !== runId) throw new ApiError("Yalnız projenin en son çalıştırması kabul edilebilir.", 409);
+  const ws = getDb().select().from(schema.projectWorkspaces).where(eq(schema.projectWorkspaces.projectId, projectId)).get();
+  let mode: "verified" | "done" = "done";
+  if (ws?.testCommand?.trim()) {
+    const passed = latestTestForRun(runId)?.status === "passed";
+    if (!passed && !opts.force) throw new ApiError("Testler geçmedi (ya da hiç çalışmadı). Önce testleri geçirin; istersen \"Yine de kabul et\" düğümleri yalnız \"Tamamlandı\" yapar.", 409);
+    if (passed) mode = "verified";
+  }
   const latest = getLatestVersion(projectId);
   if (!latest) throw new ApiError("Projede sürüm yok.", 400);
   const structure = JSON.parse(latest.structureJson) as Structure;
   const byId = new Map(structure.nodes.map((n) => [n.id, n]));
-  const ids = [...new Set(nodeIds ?? (JSON.parse(run.reportedDoneJson) as string[]))];
+  const ids = [...new Set(nodeIds ?? runDto(run).chainReportedDone)];
   const unknown = ids.filter((id) => !byId.has(id));
   if (unknown.length) throw new ApiError(`Planda olmayan düğüm kimlikleri: ${unknown.slice(0, 5).join(", ")}`, 400);
-  const ops: Op[] = ids.filter((id) => byId.get(id)!.status !== "done").map((id) => ({ op: "update", kind: "node", id, changes: { status: "done" } }) as Op);
+  const open = mode === "verified" && run.toVersionId ? nodesWithOpenManual(projectId, run.toVersionId) : new Set<string>();
+  const downgraded: AcceptResult["downgraded"] = [];
+  const ops: Op[] = [];
+  for (const id of ids) {
+    let want: "verified" | "done" = mode;
+    if (want === "verified" && open.has(id)) {
+      want = "done";
+      downgraded.push({ nodeId: id, reason: "Elle test maddeleri işaretlenmedi; \"Doğrulandı\" için hepsi işaretli olmalı." });
+    }
+    if (byId.get(id)!.status !== want) ops.push({ op: "update", kind: "node", id, changes: { status: want } } as Op);
+  }
   let version: VersionDto | null = null;
-  if (ops.length > 0) version = await editProject(projectId, ops, undefined, userId);
+  if (ops.length > 0) version = await editProject(projectId, ops, undefined, userId, { allowVerified: true });
   // Kodlama sürerken plan değişmediyse yeni (durumları işlenmiş) sürüm "kodlanmış" sayılır; aksi hâlde görev sürümü.
   const lastCoded = latest.id === run.toVersionId && version ? version.id : run.toVersionId;
   getDb().update(schema.projectWorkspaces).set({ lastCodedVersionId: lastCoded, updatedAt: now() }).where(eq(schema.projectWorkspaces.projectId, projectId)).run();
   updateRun(runId, { status: "accepted" });
-  return { run: runDto(getRunRow(projectId, runId)), version };
+  return { run: runDto(getRunRow(projectId, runId)), version, mode, downgraded };
 }
 
 /**

@@ -8,7 +8,7 @@ export const dynamic = "force-dynamic";
 
 type Ctx = { params: Promise<{ id: string }> };
 
-const bodySchema = z.object({ path: z.string().max(4096).optional(), agentId: z.string().max(64).nullable().optional(), modelProfileId: z.string().max(64).nullable().optional() });
+const bodySchema = z.object({ path: z.string().max(4096).optional(), agentId: z.string().max(64).nullable().optional(), modelProfileId: z.string().max(64).nullable().optional(), testCommand: z.string().max(1000).nullable().optional(), testResultFile: z.string().max(300).nullable().optional() });
 
 export async function GET(_req: Request, ctx: Ctx) {
   try {
@@ -19,7 +19,7 @@ export async function GET(_req: Request, ctx: Ctx) {
   }
 }
 
-/** PUT {path?, agentId?, modelProfileId?}: çalışma klasörünü (doğrulanarak), proje ajanını (null = genel ayar) ve model bağlantısını (null = yok) kaydeder. */
+/** PUT {path?, agentId?, modelProfileId?, testCommand?, testResultFile?}: çalışma klasörünü (doğrulanarak), proje ajanını (null = genel ayar) ve model bağlantısını (null = yok) kaydeder. */
 export async function PUT(req: Request, ctx: Ctx) {
   try {
     guardWrite(req);

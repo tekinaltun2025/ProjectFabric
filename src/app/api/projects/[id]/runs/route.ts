@@ -15,7 +15,14 @@ export async function GET(_req: Request, ctx: Ctx) {
     const { id } = await ctx.params;
     getProjectRow(id, await getCurrentUserId());
     const active = getActiveRun();
-    return ok({ runs: listRuns(id), activeRunId: active && active.projectId === id ? active.runId : null, busyElsewhere: Boolean(active && active.projectId !== id) });
+    const mine = active && active.projectId === id ? active : null;
+    return ok({
+      runs: listRuns(id),
+      activeRunId: mine?.runId ?? null,
+      /** Bağımsız (ajansız) test çalışıyorsa kimliği; panel çıktısını buradan izler. */
+      activeTestRunId: mine?.testRunId ?? null,
+      busyElsewhere: Boolean(active && active.projectId !== id),
+    });
   } catch (err) {
     return handlerError(err);
   }

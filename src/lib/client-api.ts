@@ -59,6 +59,7 @@ export interface ProfileBody {
 export interface RunsInfoDto {
   runs: RunDto[];
   activeRunId: string | null;
+  activeTestRunId: string | null;
   busyElsewhere: boolean;
 }
 

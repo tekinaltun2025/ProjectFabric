@@ -3,6 +3,7 @@ import { getDb, schema } from "../db";
 import { getAdapter } from "../agents";
 import { completeUtf8Length, readRange } from "./log";
 import { getRunRow, runDto } from "./store";
+import { getTestRunRow, testRunDto } from "./test-store";
 
 /**
  * K-04 canlı akış (Server-Sent Events). Log dosyasından `offset` baytından okur, ardından çalıştırma sürdükçe ekler.
@@ -19,14 +20,49 @@ const MAX_PARTIAL = 64 * 1024;
 
 const sleep = (ms: number) => new Promise((r) => setTimeout(r, ms));
 
+/** Ajan çalıştırmasının çıktısı. "test çalışıyor" durumunda ajan logu tamamdır (akış biter). */
 export function runStream(projectId: string, runId: string, startOffset: number, signal: AbortSignal): Response {
   const row0 = getRunRow(projectId, runId);
   const adapter = getAdapter(row0.agentId);
+  return logStream({
+    logPath: row0.logPath,
+    startOffset,
+    signal,
+    parse: (l) => adapter?.parseLine?.(l),
+    poll: () => {
+      const row = getDb().select().from(schema.agentRuns).where(eq(schema.agentRuns.id, runId)).get();
+      return row ? { status: row.status, finished: row.status !== "running", dto: runDto(row) } : undefined;
+    },
+  });
+}
+
+/** T-03: test çalıştırmasının çıktısı (aynı SSE düzeni; ajan satır ayrıştırması yok). */
+export function testStream(projectId: string, testRunId: string, startOffset: number, signal: AbortSignal): Response {
+  const row0 = getTestRunRow(projectId, testRunId);
+  return logStream({
+    logPath: row0.logPath,
+    startOffset,
+    signal,
+    poll: () => {
+      const row = getDb().select().from(schema.testRuns).where(eq(schema.testRuns.id, testRunId)).get();
+      return row ? { status: row.status, finished: row.status !== "running", dto: testRunDto(row) } : undefined;
+    },
+  });
+}
+
+interface LogSource {
+  logPath: string;
+  startOffset: number;
+  signal: AbortSignal;
+  parse?: (line: string) => unknown;
+  poll: () => { status: string; finished: boolean; dto: unknown } | undefined;
+}
+
+function logStream(src: LogSource): Response {
+  const { startOffset, signal } = src;
   const enc = new TextEncoder();
   const send = (c: ReadableStreamDefaultController<Uint8Array>, event: string, data: unknown, id?: number) =>
     c.enqueue(enc.encode(`${id !== undefined ? `id: ${id}\n` : ""}event: ${event}\ndata: ${JSON.stringify(data)}\n\n`));
-  const statusOf = () => getDb().select().from(schema.agentRuns).where(eq(schema.agentRuns.id, runId)).get();
-
   const stream = new ReadableStream<Uint8Array>({
     async start(c) {
       let lastStatus = "";
@@ -35,14 +71,14 @@ export function runStream(projectId: string, runId: string, startOffset: number,
       try {
         for (;;) {
           if (signal.aborted) return;
-          const row = statusOf();
+          const row = src.poll();
           if (!row) break;
           if (row.status !== lastStatus) {
             lastStatus = row.status;
-            send(c, "status", runDto(row));
+            send(c, "status", row.dto);
           }
-          const finished = row.status !== "running";
-          const chunk = await readRange(row0.logPath, pendingStart + pending.length, CHUNK);
+          const finished = row.finished;
+          const chunk = await readRange(src.logPath, pendingStart + pending.length, CHUNK);
           if (chunk.length > 0) {
             pending = Buffer.concat([pending, chunk]);
             let nl: number;
@@ -90,7 +126,7 @@ export function runStream(projectId: string, runId: string, startOffset: number,
         const clean = text.endsWith("\r") ? text.slice(0, -1) : text;
         let parsed: unknown;
         try {
-          parsed = adapter?.parseLine?.(clean) ?? undefined;
+          parsed = src.parse?.(clean) ?? undefined;
         } catch {
           parsed = undefined;
         }

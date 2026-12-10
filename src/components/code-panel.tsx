@@ -61,7 +61,7 @@ export default function CodePanel({ projectId, nodes, visible, onCodingNodes, on
   const [agents, setAgents] = useState<{ list: AgentInfoDto[]; config: AgentConfig } | null>(null);
   const [profiles, setProfiles] = useState<ProfileDto[]>([]);
   const [ws, setWs] = useState<WorkspaceDto | null | undefined>(undefined);
-  const [runsInfo, setRunsInfo] = useState<RunsInfoDto>({ runs: [], activeRunId: null, busyElsewhere: false });
+  const [runsInfo, setRunsInfo] = useState<RunsInfoDto>({ runs: [], activeRunId: null, activeTestRunId: null, busyElsewhere: false });
   const [loadError, setLoadError] = useState<string | null>(null);
   const [pathInput, setPathInput] = useState("");
   const [pathBusy, setPathBusy] = useState(false);
@@ -101,7 +101,7 @@ export default function CodePanel({ projectId, nodes, visible, onCodingNodes, on
   // Proje değişince her şey sıfırlanır; yenileme sırasında sürmekte olan çalıştırma listeden bulunup yeniden bağlanılır.
   useEffect(() => {
     setWs(undefined);
-    setRunsInfo({ runs: [], activeRunId: null, busyElsewhere: false });
+    setRunsInfo({ runs: [], activeRunId: null, activeTestRunId: null, busyElsewhere: false });
     setStreamKey(null);
     setLines([]);
     setLiveRun(null);

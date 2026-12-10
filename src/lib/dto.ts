@@ -1,6 +1,7 @@
 import type { Structure, AnalysisReport, PromptFormat, ClarifyQuestion } from "./types";
 import type { ProjectDiff } from "./diff";
 import type { OpKind, StoredPatch } from "./ops";
+import type { TestHealthDto } from "./runs/test-store";
 
 /** İstemci-sunucu arası veri taşıma nesneleri (tarihler ISO string). */
 
@@ -15,6 +16,8 @@ export interface ProjectDto {
   latestScore: number | null;
   /** Sürüm başına olgunluk skoru (sürüm başına en güncel analiz), sürüm numarasına göre artan. */
   scoreTrend: { version: number; score: number }[];
+  /** T-06: projenin son test çalıştırması kaldı (dashboard uyarısı). */
+  testsFailing: boolean;
 }
 
 export interface VersionDto {
@@ -119,6 +122,8 @@ export interface ProjectDetailDto {
   prompts: PromptDto[];
   clarify: ClarifySessionDto | null;
   draft: DraftDto | null;
+  /** T-06: son test çalıştırması ve "bozuldu" düğümleri (görsel katman; yapıya yazılmaz). */
+  testHealth: TestHealthDto;
 }
 
 export interface SettingsDto {

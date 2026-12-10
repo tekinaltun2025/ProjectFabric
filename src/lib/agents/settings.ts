@@ -19,6 +19,12 @@ export const agentConfigSchema = z.object({
   allowedCommands: z.array(z.string().max(1000)).max(200).default([]),
   timeoutSeconds: z.number().int().min(1).max(24 * 3600).default(1800),
   maxLogMb: z.number().int().min(1).max(1024).default(50),
+  /** T-05: testler kalınca ustaya verilecek en çok düzeltme turu (0 = otomatik düzeltme kapalı). */
+  fixRounds: z.number().int().min(0).max(10).default(3),
+  /** T-05: düzeltme görevine eklenen test çıktısının son satır sayısı. */
+  fixTailLines: z.number().int().min(5).max(2000).default(200),
+  /** T-03: uygulamanın çalıştırdığı test komutunun süre sınırı (sn). */
+  testTimeoutSeconds: z.number().int().min(5).max(24 * 3600).default(900),
   memoryLimitEnabled: z.boolean().default(true),
   memoryMax: z.string().regex(/^\d+(\.\d+)?[KMGT]?$/, "Bellek sınırı '8G', '4096M' gibi olmalı.").default("8G"),
 });

@@ -2,7 +2,13 @@
 /**
  * Sahte kod ajanı (testler için): görevi stdin'den (ya da --task <dosya>) okur, çalışma klasörüne dosya yazar,
  * sonuç bloğunu basar. Gerçek ajan DEĞİLDİR.
- *   --mode normal | commit | slow | stubborn | fail | env | noblock | flood | argv | llm
+ *   --mode normal | commit | slow | stubborn | fail | env | noblock | flood | argv | llm | tw-pass | tw-fail | tw-fix
+ *   tw-* (test yazan, T-02/T-03/T-05): normal gibi, ek olarak çalışma klasörüne `test.mjs` yazar ve sonuç bloğunda `tests` bildirir;
+ *     test.mjs JUnit XML'i (`junit.xml`) de üretir. tw-pass: testler geçer; tw-fail: HEP kalır (çıktıda yine de "Tüm testler geçti" yazar);
+ *     tw-fix: ilk turda kalır, "Düzeltme turu" görevi gelince `fixed.flag` yazar ve testler geçer.
+ *     `broken.flag` dosyası varsa ilk düğümün testi kalır (eskiler bozuldu senaryosu).
+ *   --manual           sonuç bloğuna bir `manual` madde ekler (T-08)
+ *   --task-log <klasör> aldığı her görev metnini <klasör>/task-N.md olarak kaydeder
  *   llm kipi: normal gibi, ek olarak STUDIO_MODEL_BASE_URL adresine STUDIO_MODEL_API_KEY ile bir /chat/completions isteği atar (K-02b)
  *   --env-out <dosya>   env kipi: çocuk sürecin ortamını (JSON) buraya döker
  *   --pid-out <dosya>   slow/stubborn: kendi ve torun sürecin pid'lerini buraya yazar
@@ -27,7 +33,23 @@ const task = taskFile ? fs.readFileSync(taskFile, "utf8") : fs.readFileSync(0, "
 const ids = [...task.matchAll(/^- `([^`]+)` /gm)].map((m) => m[1]).filter((id, i, a) => a.indexOf(id) === i);
 const taskIds = ids;
 
-const block = (done) => `<<<PROJE-EVRIM-SONUC\n${JSON.stringify({ done, notes: "sahte ajan" })}\nPROJE-EVRIM-SONUC>>>`;
+if (opt("task-log")) {
+  fs.mkdirSync(opt("task-log"), { recursive: true });
+  const n = fs.readdirSync(opt("task-log")).filter((f) => f.startsWith("task-")).length + 1;
+  fs.writeFileSync(path.join(opt("task-log"), `task-${n}.md`), task);
+}
+const twMode = mode.startsWith("tw-");
+const block = (done) => {
+  const body = { done, notes: "sahte ajan" };
+  if (twMode) body.tests = Object.fromEntries(taskIdsOnly().map((id) => [id, [`${id}: ölçüt bir`, `${id}: ölçüt iki`]]));
+  if (argv.includes("--manual")) body.manual = [{ nodeId: taskIdsOnly()[0], text: "Ekranı gözle kontrol et" }];
+  return `<<<PROJE-EVRIM-SONUC\n${JSON.stringify(body)}\nPROJE-EVRIM-SONUC>>>`;
+};
+/** Görev metninde iş olarak geçen (bağlam olmayan) düğüm kimlikleri: "Eklenecek"/"Değişen" bölümleri. */
+function taskIdsOnly() {
+  const m = task.match(/## (?:Eklenecek düğümler|Değişen düğümler)[\s\S]*?(?=\n## |$)/g) ?? [];
+  return [...new Set(m.flatMap((sec) => [...sec.matchAll(/^- `([^`]+)` /gm)].map((x) => x[1])))];
+}
 
 if (mode === "slow" || mode === "stubborn") {
   if (mode === "stubborn") process.on("SIGTERM", () => console.log("SIGTERM yok sayıldı"));
@@ -51,6 +73,32 @@ if (mode === "llm") {
   console.log("llm durumu: " + r.status);
 }
 
+if (twMode) {
+  const work = taskIdsOnly();
+  const isFix = task.startsWith("# Düzeltme turu");
+  if (isFix && mode === "tw-fix") fs.writeFileSync("fixed.flag", "1");
+  const failMode = mode === "tw-fail" ? "always" : mode === "tw-fix" ? "until-fixed" : "never";
+  // Test dosyasını SADECE ilk turda yaz (düzeltme turu testleri silmez/gevşetmez).
+  if (!isFix) {
+    fs.writeFileSync(
+      "test.mjs",
+      `import fs from "node:fs";
+const ids = ${JSON.stringify(work)};
+const failMode = ${JSON.stringify(failMode)};
+const broken = fs.existsSync("broken.flag");
+const fixed = fs.existsSync("fixed.flag");
+await new Promise((r) => setTimeout(r, 300)); // "test çalışıyor" durumu gözlenebilsin
+const failIds = broken ? ids.slice(0, 1) : failMode === "always" || (failMode === "until-fixed" && !fixed) ? ids : [];
+const cases = ids.flatMap((id) => ["ölçüt bir", "ölçüt iki"].map((c) => \`<testcase classname="fake" name="\${id}: \${c}">\${failIds.includes(id) ? '<failure message="beklenen değil"/>' : ""}</testcase>\`));
+fs.writeFileSync("junit.xml", \`<?xml version="1.0"?><testsuites><testsuite name="fake" tests="\${cases.length}">\${cases.join("")}</testsuite></testsuites>\`);
+for (let i = 0; i < 300; i++) console.log("ilerleme satırı " + i);
+for (const id of failIds) console.log("\\u001b[31mKALDI\\u001b[0m " + id + ": beklenen 1, gelen 2");
+process.exit(failIds.length ? 1 : 0);
+`
+    );
+  }
+  if (mode === "tw-fail") console.log("Tüm testler geçti.");
+}
 fs.mkdirSync("src", { recursive: true });
 fs.writeFileSync("src/ajan-ciktisi.txt", `görev ${task.length} bayt\n`);
 fs.writeFileSync("ajan-notu.txt", `ids: ${taskIds.join(",")}\n`);
