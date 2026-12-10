@@ -201,12 +201,25 @@ export const ACCEPTANCE_REQUIRED_TYPES = ["feature", "rule", "screen"] as const;
 export const MIN_CRITERIA = 2;
 const MIN_CRITERION_LEN = 8;
 
+/** Yeni eklenen feature/rule/screen düğümlerinden ölçütü eksik olanların hata iletileri (boş: eksik yok). */
+export function missingCriteriaProblems(ops: Op[]): string[] {
+  const problems: string[] = [];
+  ops.forEach((o, i) => {
+    if (o.kind !== "node" || o.op !== "add" || !(ACCEPTANCE_REQUIRED_TYPES as readonly string[]).includes(o.item.type)) return;
+    const good = (o.item.acceptance ?? []).filter((c) => c.trim().length >= MIN_CRITERION_LEN);
+    if (good.length < MIN_CRITERIA) problems.push(`ops[${i}] düğüm "${opId(o)}": ${o.item.type} düğümü en az ${MIN_CRITERIA} somut kabul ölçütüyle (acceptance dizisi; girdi/koşul ve beklenen sonuç) eklenmeli`);
+  });
+  return problems;
+}
+
 /**
  * Modelin işlemlerini `base` üzerinde dener; geçersizse hata fırlatır (chatJson onarım turuna döner).
  * Ek kurallar (yalnız modele uygulanır, elle düzenlemeye değil): model `verified` durumunu atayamaz (yalnız test geçince
- * uygulama atar); feature/rule/screen eklerken en az 2 ölçüt (boş ya da çok kısa madde sayılmaz) zorunludur.
+ * uygulama atar); feature/rule/screen eklerken en az 2 ölçüt (boş ya da çok kısa madde sayılmaz) istenir.
+ * `requireCriteria: false` ise ölçüt eksikliği hata sayılmaz (çekirdek döngü ölçüt yüzünden kırılmasın diye
+ * çağıran, ölçüt için tek onarım turundan sonra bunu kapatır).
  */
-export function validatePatch(base: Structure, patch: Pick<PatchResult, "ops" | "overview">): void {
+export function validatePatch(base: Structure, patch: Pick<PatchResult, "ops" | "overview">, opts: { requireCriteria?: boolean } = {}): void {
   const hasOverview = !!patch.overview && Object.values(patch.overview).some((v) => v !== undefined);
   if (patch.ops.length === 0 && !hasOverview) throw new Error("ops boş ve overview yok: hiçbir değişiklik üretilmedi");
   const problems: string[] = [];
@@ -215,11 +228,8 @@ export function validatePatch(base: Structure, patch: Pick<PatchResult, "ops" | 
     const label = `ops[${i}] düğüm "${opId(o)}"`;
     const status = o.op === "add" ? o.item.status : o.changes.status;
     if (status === "verified") problems.push(`${label}: "verified" durumunu sen atayamazsın (yalnız testler geçince uygulama atar)`);
-    if (o.op === "add" && (ACCEPTANCE_REQUIRED_TYPES as readonly string[]).includes(o.item.type)) {
-      const good = (o.item.acceptance ?? []).filter((c) => c.trim().length >= MIN_CRITERION_LEN);
-      if (good.length < MIN_CRITERIA) problems.push(`${label}: ${o.item.type} düğümü en az ${MIN_CRITERIA} somut kabul ölçütüyle (acceptance dizisi; girdi/koşul ve beklenen sonuç) eklenmeli`);
-    }
   });
+  if (opts.requireCriteria !== false) problems.push(...missingCriteriaProblems(patch.ops));
   if (problems.length) throw new OpsError(problems);
   applyOps(base, patch.ops, patch.overview);
 }

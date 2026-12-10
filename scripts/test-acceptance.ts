@@ -86,6 +86,10 @@ const parse = (raw: unknown[]) => opsSchema.parse(raw);
   validatePatch(base, { ops: parse([{ op: "add", kind: "node", item: { id: "m", parentId: "root", type: "module", title: "M" } }]) }); // module/data_model/integration ölçütsüz olabilir
   validatePatch(base, { ops: parse([{ op: "update", kind: "node", id: "a", changes: { description: "var olan düğüme ölçüt zorunlu değil" } }]) });
   assert.throws(() => validatePatch(base, { ops: parse([{ op: "update", kind: "node", id: "a", changes: { status: "verified" } }]) }), (e) => e instanceof OpsError && /verified/.test(e.message));
+  // ölçüt kapatılınca eksiklik hata değil; diğer kurallar sürer
+  validatePatch(base, { ops: feat([]) }, { requireCriteria: false });
+  assert.throws(() => validatePatch(base, { ops: parse([{ op: "update", kind: "node", id: "a", changes: { status: "verified" } }]) }, { requireCriteria: false }), OpsError);
+  assert.throws(() => validatePatch(base, { ops: parse([{ op: "update", kind: "node", id: "yok", changes: { title: "x" } }]) }, { requireCriteria: false }), OpsError);
   const msgs = buildIterateMessages("P", base, "ekle").map((m) => m.content).join("\n");
   assert.ok(/KABUL ÖLÇÜTÜ KURALLARI/.test(msgs) && /"Çalışmalı"/.test(msgs) && /KENDİLİĞİNDEN/.test(msgs), "prompt ölçüt kurallarını içerir");
   assert.ok(/"acceptance": string\[\]/.test(msgs));
@@ -126,6 +130,20 @@ const parse = (raw: unknown[]) => opsSchema.parse(raw);
     assert.deepEqual(v2.diff.added.nodes, [added.id]);
     assert.deepEqual(v2.diff.modified.nodes, [], "var olan düğümlerde 'değişti' gürültüsü yok");
     console.log("PASS T-01: sahte LLM ölçütsüz özellik ekleyince onarım turu, yeni özellik >=2 ölçütle geldi");
+
+    // 7b) model HEP ölçütsüz döndürür: en çok BİR onarım turu, sonra ölçütsüz kabul (toplam tam 2 istek)
+    llm.setScenario("ops-feature-never-acc");
+    const p2 = createProject("Ölçütsüz", "");
+    await iterateProject(p2.id, "bir");
+    acceptDraft(p2.id, []);
+    llm.setScenario("ops-feature-never-acc");
+    const before2 = llm.requests.length;
+    const d2 = await iterateProject(p2.id, "özellik ekle");
+    assert.equal(llm.requests.length - before2, 2, "ölçüt için tek onarım turu: toplam 2 istek");
+    const bare = d2.structure.nodes.find((x) => x.type === "feature")!;
+    assert.deepEqual(acceptanceOf(bare), [], "ölçütsüz kabul edildi");
+    acceptDraft(p2.id, []);
+    console.log("PASS: model hep ölçütsüz dönünce ekleme başarılı, toplam 2 istek (1 onarım turu)");
 
     // 8) elle düzenleme: verified seçilemez; ölçüt değişince verified -> done; sürümde "değişti"
     const fid = added.id;

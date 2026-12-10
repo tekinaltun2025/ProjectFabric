@@ -15,7 +15,7 @@ import { GUEST_USER_ID } from "./users";
 import { chatCompletion, LlmError } from "./llm/client";
 import { chatJson } from "./llm/json";
 import { reportStage, runWithStageReporter } from "./llm/stage";
-import { patchResultSchema, validatePatch, resolveStructure, removalsOf, removalKey, applyOps, OpsError, type Op, type StoredPatch } from "./ops";
+import { patchResultSchema, validatePatch, missingCriteriaProblems, resolveStructure, removalsOf, removalKey, applyOps, OpsError, type Op, type StoredPatch } from "./ops";
 import { demoteVerified, editSummary } from "./edit-ops";
 import { projectsWithFailingTests, testHealth } from "./runs/test-store";
 import { buildDeltaInput } from "./delta";
@@ -340,12 +340,18 @@ async function iterateUnlocked(projectId: string, userInput: string, userId: str
   const prevStructure: Structure | null = latest ? (JSON.parse(latest.structureJson) as Structure) : null;
   const base = prevStructure ?? emptyStructure(p.title);
 
+  // Ölçüt eksikliği için EN ÇOK BİR onarım turu; sonra ölçütsüz kabul edilir (başka hatalar 2 onarım turunu korur).
+  let criteriaAsked = false;
   const result = await chatJson(
     cfg,
     buildIterateMessages(p.title, base, input),
     patchResultSchema,
     { maxTokens: 16000, timeoutMs: 900_000 },
-    (r) => validatePatch(base, r)
+    (r) => {
+      const requireCriteria = !criteriaAsked;
+      if (requireCriteria && missingCriteriaProblems(r.ops).length) criteriaAsked = true;
+      validatePatch(base, r, { requireCriteria });
+    }
   );
 
   // Taslağın varsayılan hâli: silmeler uygulanmadan. Fark yine KOD tarafından hesaplanır.

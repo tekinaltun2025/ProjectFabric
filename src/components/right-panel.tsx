@@ -6,6 +6,7 @@ import clsx from "clsx";
 import type { ProjectDetailDto, VersionDto, SuggestionDto, ClarifySessionDto, DraftDto } from "@/lib/dto";
 import type { PromptFormat, StructureNode, NodeType } from "@/lib/types";
 import { NODE_TYPES, acceptanceOf } from "@/lib/types";
+import { ACCEPTANCE_REQUIRED_TYPES } from "@/lib/ops";
 import { descendantIds, makeNodeId, removeNodeFromWork } from "@/lib/edit-ops";
 import { splitPromptFiles } from "@/lib/prompt-files";
 import { statusOf, diffCounts } from "@/lib/diff";
@@ -477,6 +478,9 @@ function DetailTab({ detail, currentVersion, prevVersion, selectedNodeId, canEdi
                 {acceptanceOf(node).map((c, i) => <li key={i}>{c}</li>)}
               </ul>
             </div>
+          )}
+          {acceptanceOf(node).length === 0 && (ACCEPTANCE_REQUIRED_TYPES as readonly string[]).includes(node.type) && (
+            <p className="mt-2 text-[10px] text-muted" data-testid="node-no-acceptance">Ölçüt yok</p>
           )}
           <div className="mt-2 flex flex-wrap gap-1">
             <Badge>Öncelik: {PRIORITY_LABEL[node.priority]}</Badge>
