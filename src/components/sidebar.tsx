@@ -1,6 +1,6 @@
 "use client";
 
-import { Plus, Search, Trash2, GitBranch, Layers, FolderKanban } from "lucide-react";
+import { Plus, Search, Trash2, GitBranch, Layers, FolderKanban, Undo2 } from "lucide-react";
 import clsx from "clsx";
 import type { ProjectDto, VersionDto } from "@/lib/dto";
 import { diffCounts } from "@/lib/diff";
@@ -20,6 +20,9 @@ interface Props {
   versions: VersionDto[];
   selectedVersion: number;
   onSelectVersion: (n: number) => void;
+  /** Bekleyen taslak varken sürüme dönüş kapalıdır. */
+  hasDraft: boolean;
+  onRevert: (n: number) => void;
 }
 
 export default function Sidebar(p: Props) {
@@ -101,9 +104,10 @@ export default function Sidebar(p: Props) {
               {[...p.versions].reverse().map((v) => {
                 const c = diffCounts(v.diff);
                 const active = v.versionNumber === p.selectedVersion;
+                const latest = v.versionNumber === p.versions[p.versions.length - 1].versionNumber;
                 return (
+                  <div key={v.id}>
                   <button
-                    key={v.id}
                     onClick={() => p.onSelectVersion(v.versionNumber)}
                     className={clsx(
                       "relative block w-full rounded-md border p-2 text-left transition-colors cursor-pointer",
@@ -136,6 +140,19 @@ export default function Sidebar(p: Props) {
                       </p>
                     )}
                   </button>
+                  {active && !latest && (
+                    <Button
+                      variant="ghost"
+                      size="sm"
+                      className="mt-1 w-full"
+                      disabled={p.hasDraft}
+                      title={p.hasDraft ? "Önce bekleyen taslağı kabul edin ya da reddedin." : `v${v.versionNumber} yapısını yeni sürüm olarak kopyalar; geçmiş silinmez.`}
+                      onClick={() => p.onRevert(v.versionNumber)}
+                    >
+                      <Undo2 className="h-3 w-3" /> Bu sürüme dön
+                    </Button>
+                  )}
+                  </div>
                 );
               })}
             </div>

@@ -1,15 +1,15 @@
 "use client";
 
 import { useEffect, useMemo, useState } from "react";
-import { Plus, Copy, Check, Download, Sparkles, MousePointerClick, MessageCircleQuestion, Send, CheckCircle2, FileCode2 } from "lucide-react";
+import { Plus, Copy, Check, Download, Sparkles, MousePointerClick, MessageCircleQuestion, Send, CheckCircle2, FileCode2, GitCompareArrows } from "lucide-react";
 import clsx from "clsx";
-import type { ProjectDetailDto, VersionDto, SuggestionDto, ClarifySessionDto } from "@/lib/dto";
+import type { ProjectDetailDto, VersionDto, SuggestionDto, ClarifySessionDto, DraftDto } from "@/lib/dto";
 import type { PromptFormat } from "@/lib/types";
-import { statusOf } from "@/lib/diff";
+import { statusOf, diffCounts } from "@/lib/diff";
 import { NODE_TYPE_META, PRIORITY_LABEL, STATUS_LABEL, CATEGORY_LABEL, FORMAT_LABEL } from "@/lib/node-meta";
 import { formatDate } from "@/lib/client-api";
 import type { BusyState, RightTab } from "./studio";
-import { Badge, Button, EmptyState, ScoreBar, Select, Spinner, Textarea } from "./ui";
+import { Badge, BusyText, Button, EmptyState, ScoreBar, Select, Spinner, Textarea } from "./ui";
 
 interface Props {
   detail: ProjectDetailDto | null;
@@ -19,11 +19,18 @@ interface Props {
   selectedNodeId: string | null;
   tab: RightTab;
   onTabChange: (t: RightTab) => void;
-  onStartClarify: (text: string) => void;
+  /** true dönerse istek başarılı olmuştur; kutudaki metin yalnız o zaman temizlenir (C-06). */
+  onStartClarify: (text: string) => Promise<boolean>;
   onAnswerClarify: (answers: { questionId: string; answer: string }[]) => void;
   onCommitClarify: () => void;
   onCancelClarify: () => void;
   busy: BusyState;
+  /** Silmeler uygulanmadan hesaplanan değil, o an seçili silmelere göre hesaplanan taslak önizlemesi. */
+  draftPreview: VersionDto | null;
+  approvedRemovals: string[];
+  onToggleRemoval: (key: string) => void;
+  onAcceptDraft: () => void;
+  onRejectDraft: () => void;
   onApplySuggestionsBatch: (sids: string[]) => void;
   onDismissSuggestion: (sid: string) => void;
   onGeneratePrompt: (format: PromptFormat) => void;
@@ -41,11 +48,11 @@ export default function RightPanel(p: Props) {
   const activeClarify = p.detail?.clarify?.status === "active" ? p.detail.clarify : null;
   const startBusy = p.busy?.action === "clarify";
 
-  const submit = () => {
+  const submit = async () => {
     const text = input.trim();
     if (!text || !p.detail || startBusy) return;
-    p.onStartClarify(text);
-    setInput("");
+    // Metin kutuda kalır; yalnız istek başarılı olursa temizlenir (hata olursa yeniden denenebilir).
+    if (await p.onStartClarify(text)) setInput("");
   };
 
   const pendingCount = p.detail?.suggestions.filter((s) => s.status === "pending").length ?? 0;
@@ -53,7 +60,17 @@ export default function RightPanel(p: Props) {
   return (
     <aside className="flex w-[380px] shrink-0 flex-col border-l border-edge bg-panel">
       <div className="flex max-h-[60vh] min-h-0 shrink-0 flex-col border-b border-edge">
-        {activeClarify ? (
+        {p.detail?.draft && p.draftPreview ? (
+          <DraftBox
+            draft={p.detail.draft}
+            preview={p.draftPreview}
+            approved={p.approvedRemovals}
+            busy={p.busy}
+            onToggle={p.onToggleRemoval}
+            onAccept={p.onAcceptDraft}
+            onReject={p.onRejectDraft}
+          />
+        ) : activeClarify ? (
           <ClarifyBox
             session={activeClarify}
             busy={p.busy}
@@ -81,7 +98,7 @@ export default function RightPanel(p: Props) {
             </Button>
             {startBusy && (
               <p className="flex items-center gap-1.5 text-[11px] text-muted">
-                <Spinner className="h-3 w-3" /> {p.busy?.message}
+                <Spinner className="h-3 w-3 shrink-0" /> <span><BusyText message={p.busy!.message} startedAt={p.busy!.startedAt} stage={p.busy!.stage} /></span>
               </p>
             )}
           </div>
@@ -248,7 +265,88 @@ function ClarifyBox({
         </div>
         {anyBusy && (
           <p className="flex items-center gap-1.5 text-[11px] text-muted">
-            <Spinner className="h-3 w-3" /> {busy?.message}
+            <Spinner className="h-3 w-3 shrink-0" /> <span><BusyText message={busy!.message} startedAt={busy!.startedAt} stage={busy!.stage} /></span>
+          </p>
+        )}
+      </div>
+    </div>
+  );
+}
+
+/* ---------------- Taslak kutusu (önizleme + kabul / reddet) ---------------- */
+
+function DraftBox({
+  draft,
+  preview,
+  approved,
+  busy,
+  onToggle,
+  onAccept,
+  onReject,
+}: {
+  draft: DraftDto;
+  preview: VersionDto;
+  approved: string[];
+  busy: BusyState;
+  onToggle: (key: string) => void;
+  onAccept: () => void;
+  onReject: () => void;
+}) {
+  const c = diffCounts(preview.diff);
+  const anyBusy = !!busy;
+  return (
+    <div className="flex min-h-0 flex-1 flex-col">
+      <label className="flex shrink-0 items-center gap-1.5 px-3 pt-3 text-xs font-semibold text-accent2">
+        <GitCompareArrows className="h-3.5 w-3.5" /> Taslak — kabul bekliyor
+        <Badge tone="accent" className="ml-auto">v{preview.versionNumber} olacak</Badge>
+      </label>
+
+      <div className="min-h-0 flex-1 space-y-2 overflow-y-auto px-3 py-2">
+        <p className="max-h-20 overflow-y-auto rounded-md border border-edge bg-panel2/40 p-2 text-[11px] italic text-muted">“{draft.userInput}”</p>
+        {draft.changeSummary && <p className="text-xs leading-snug text-fg/90">{draft.changeSummary}</p>}
+        <div className="flex flex-wrap items-center gap-1.5">
+          <Badge tone="added">+{c.added} eklendi</Badge>
+          <Badge tone="modified">~{c.modified} değişti</Badge>
+          <Badge tone="removed">-{c.removed} kaldırılacak</Badge>
+          {preview.diff.overviewChanged && <Badge>Genel özet güncelleniyor</Badge>}
+        </div>
+        <p className="text-[11px] text-muted">Harita, taslağı önceki sürüme göre boyar. Kabul edene kadar hiçbir sürüm yazılmaz.</p>
+
+        {draft.removals.length > 0 && (
+          <div className="space-y-1 rounded-md border border-removed/30 bg-removed/5 p-2">
+            <h4 className="text-xs font-bold text-removed">Silme önerileri ({draft.removals.length})</h4>
+            <p className="text-[10px] text-muted">Model bunları silmek istiyor. Varsayılan: silinmez. İşaretlediklerin kabulle birlikte silinir.</p>
+            {draft.removals.map((r) => (
+              <label key={r.key} className="flex cursor-pointer items-start gap-2 rounded px-1 py-1 text-[11px] hover:bg-panel2/60">
+                <input
+                  type="checkbox"
+                  className="mt-0.5 accent-red-500"
+                  checked={approved.includes(r.key)}
+                  disabled={anyBusy}
+                  onChange={() => onToggle(r.key)}
+                />
+                <span>
+                  <span className="text-[9px] uppercase tracking-wide text-muted">{r.kind === "node" ? "Düğüm" : r.kind === "edge" ? "Bağlantı" : "Teknik karar"} · </span>
+                  {r.label}
+                </span>
+              </label>
+            ))}
+          </div>
+        )}
+      </div>
+
+      <div className="shrink-0 space-y-2 border-t border-edge/60 p-3">
+        <div className="flex gap-2">
+          <Button variant="success" className="flex-1" onClick={onAccept} busy={busy?.action === "accept"} disabled={anyBusy && busy?.action !== "accept"}>
+            <CheckCircle2 className="h-4 w-4" /> Kabul et
+          </Button>
+          <Button variant="danger" onClick={onReject} busy={busy?.action === "reject"} disabled={anyBusy && busy?.action !== "reject"}>
+            Reddet
+          </Button>
+        </div>
+        {anyBusy && (
+          <p className="flex items-center gap-1.5 text-[11px] text-muted">
+            <Spinner className="h-3 w-3 shrink-0" /> <span><BusyText message={busy!.message} startedAt={busy!.startedAt} stage={busy!.stage} /></span>
           </p>
         )}
       </div>

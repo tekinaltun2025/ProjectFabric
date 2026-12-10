@@ -1,9 +1,11 @@
 "use client";
 
-import { useCallback, useEffect, useRef, useState } from "react";
+import { useCallback, useEffect, useMemo, useRef, useState } from "react";
 import { FolderKanban, CheckCircle2, AlertTriangle } from "lucide-react";
-import type { ProjectDetailDto, ProjectDto } from "@/lib/dto";
-import type { PromptFormat } from "@/lib/types";
+import type { ProjectDetailDto, ProjectDto, VersionDto } from "@/lib/dto";
+import { emptyStructure, type PromptFormat } from "@/lib/types";
+import { resolveStructure } from "@/lib/ops";
+import { computeProjectDiff } from "@/lib/diff";
 import { clientApi } from "@/lib/client-api";
 import Sidebar from "./sidebar";
 import TopBar from "./topbar";
@@ -12,10 +14,10 @@ import StructureView from "./structure-view";
 import RightPanel from "./right-panel";
 import Dashboard from "./dashboard";
 import SettingsModal from "./settings-modal";
-import { Button, EmptyState, Field, Input, Modal, Spinner, Textarea } from "./ui";
+import { BusyText, Button, EmptyState, Field, Input, Modal, Spinner, Textarea } from "./ui";
 
 export type RightTab = "detail" | "analysis" | "suggestions" | "prompt";
-export type BusyState = { action: string; message: string } | null;
+export type BusyState = { action: string; message: string; startedAt: number; stage?: string } | null;
 
 export default function Studio() {
   const [projects, setProjects] = useState<ProjectDto[]>([]);
@@ -31,6 +33,8 @@ export default function Studio() {
   const [settingsOpen, setSettingsOpen] = useState(false);
   const [newProjectOpen, setNewProjectOpen] = useState(false);
   const [showRemoved, setShowRemoved] = useState(true);
+  // Taslaktaki silme önerilerinden kullanıcının onayladıkları ("node:<id>"); varsayılan: hiçbiri.
+  const [approvedRemovals, setApprovedRemovals] = useState<string[]>([]);
   const toastTimer = useRef<ReturnType<typeof setTimeout> | null>(null);
 
   const notify = useCallback((kind: "ok" | "err", text: string) => {
@@ -84,20 +88,43 @@ export default function Studio() {
     refreshProjects(search || undefined);
   }, [refreshProjects, search]);
 
-  async function run(action: string, message: string, fn: () => Promise<void>) {
-    setBusy({ action, message });
+  /** İşi çalıştırır; başarılıysa true döner (çağıran, örn. kutudaki metni yalnız başarıda temizler). */
+  async function run(action: string, message: string, fn: () => Promise<void>): Promise<boolean> {
+    setBusy({ action, message, startedAt: Date.now() });
     try {
       await fn();
+      return true;
     } catch (err) {
       notify("err", err instanceof Error ? err.message : String(err));
+      return false;
     } finally {
       setBusy(null);
     }
   }
 
-  const handleStartClarify = (text: string) => {
-    if (!projectId) return;
-    run("clarify", "Model eklemenizi inceliyor ve netleştirme soruları hazırlıyor…", async () => {
+  // C-07: iş sürerken sunucudan aşama bilgisini birkaç saniyede bir sor (yeni altyapı yok, düz GET).
+  const busyStart = busy?.startedAt ?? null;
+  useEffect(() => {
+    if (busyStart === null || !projectId) return;
+    let alive = true;
+    const poll = async () => {
+      try {
+        const pr = await clientApi.progress(projectId);
+        if (alive && pr.busy && pr.stage) setBusy((b) => (b && b.startedAt === busyStart ? { ...b, stage: pr.stage } : b));
+      } catch {
+        // aşama bilgisi isteğe bağlı; sessizce geç
+      }
+    };
+    const t = setInterval(poll, 2000);
+    return () => {
+      alive = false;
+      clearInterval(t);
+    };
+  }, [busyStart, projectId]);
+
+  const handleStartClarify = async (text: string): Promise<boolean> => {
+    if (!projectId) return false;
+    return run("clarify", "Model eklemenizi inceliyor ve netleştirme soruları hazırlıyor…", async () => {
       await clientApi.startClarify(projectId, text);
       await refreshDetail(projectId);
       setRightTab("detail");
@@ -117,13 +144,52 @@ export default function Studio() {
   const handleCommitClarify = () => {
     if (!projectId || !detail?.clarify) return;
     const sid = detail.clarify.id;
-    run("commit", "Son hali kabul ediliyor ve yeni versiyon üretiliyor…", async () => {
-      const { version } = await clientApi.commitClarify(projectId, sid);
+    run("commit", "Ekleme işleniyor ve taslak sürüm hazırlanıyor…", async () => {
+      await clientApi.commitClarify(projectId, sid);
+      await showFreshDraft(projectId);
+    });
+  };
+
+  /** Yeni taslak geldi: son sürümde kal, haritada taslak farkı görünsün. */
+  const showFreshDraft = async (id: string) => {
+    const d = await refreshDetail(id);
+    setVersionNumber(d.project.currentVersionNumber);
+    setSelectedNodeId(null);
+    setRightTab("detail");
+    notify("ok", "Taslak hazır. Farkı haritada inceleyin; Kabul et ya da Reddet.");
+  };
+
+  const handleAcceptDraft = () => {
+    if (!projectId || !detail?.draft) return;
+    run("accept", "Taslak kabul ediliyor…", async () => {
+      const { version } = await clientApi.acceptDraft(projectId, approvedRemovals);
       await refreshDetail(projectId);
       await refreshProjects(search || undefined);
       setVersionNumber(version.versionNumber);
       setSelectedNodeId(null);
-      notify("ok", `Ekleme kabul edildi → v${version.versionNumber}. Fark haritada vurgulanıyor.`);
+      notify("ok", `Taslak kabul edildi → v${version.versionNumber}.`);
+    });
+  };
+
+  const handleRejectDraft = () => {
+    if (!projectId || !detail?.draft) return;
+    run("reject", "Taslak reddediliyor…", async () => {
+      await clientApi.rejectDraft(projectId);
+      await refreshDetail(projectId);
+      notify("ok", "Taslak reddedildi; hiçbir sürüm yazılmadı.");
+    });
+  };
+
+  const handleRevert = (n: number) => {
+    if (!projectId) return;
+    if (!confirm(`v${n} yapısı yeni bir sürüm olarak kopyalansın mı? Geçmiş silinmez.`)) return;
+    run("revert", `v${n} sürümüne dönülüyor…`, async () => {
+      const { version } = await clientApi.revert(projectId, n);
+      await refreshDetail(projectId);
+      await refreshProjects(search || undefined);
+      setVersionNumber(version.versionNumber);
+      setSelectedNodeId(null);
+      notify("ok", `v${n} yapısı v${version.versionNumber} olarak kopyalandı.`);
     });
   };
 
@@ -161,7 +227,13 @@ export default function Studio() {
   const handleGeneratePrompt = (format: PromptFormat) => {
     if (!projectId) return;
     run("prompt", "Geliştirme promptu derleniyor…", async () => {
-      await clientApi.generatePrompt(projectId, format);
+      try {
+        await clientApi.generatePrompt(projectId, format);
+      } catch (err) {
+        // "Herşey" kısmen tamamlanmış olabilir: kaydedilen bölümler görünsün, hata yine bildirilsin.
+        await refreshDetail(projectId).catch(() => undefined);
+        throw err;
+      }
       await refreshDetail(projectId);
       setRightTab("prompt");
       notify("ok", "Prompt üretildi.");
@@ -170,12 +242,9 @@ export default function Studio() {
 
   const handleApplySuggestionsBatch = (sids: string[]) => {
     if (!projectId || sids.length === 0) return;
-    run("apply", `${sids.length} öneri toplu uygulanıyor ve yeni versiyon üretiliyor…`, async () => {
-      const { version } = await clientApi.applySuggestionsBatch(projectId, sids);
-      await refreshDetail(projectId);
-      await refreshProjects(search || undefined);
-      setVersionNumber(version.versionNumber);
-      notify("ok", `${sids.length} öneri toplu uygulandı → v${version.versionNumber}.`);
+    run("apply", `${sids.length} öneri işleniyor ve taslak sürüm hazırlanıyor…`, async () => {
+      await clientApi.applySuggestionsBatch(projectId, sids);
+      await showFreshDraft(projectId);
     });
   };
 
@@ -223,6 +292,29 @@ export default function Studio() {
   const prevVersion = versions.find((v) => v.versionNumber === versionNumber - 1) ?? null;
   const latestVersion = versions.length > 0 ? versions[versions.length - 1] : null;
 
+  // Taslak varken harita, taslağı "sürüm", son sürümü "önceki" gibi gösterir; fark seçili silmelere göre hesaplanır.
+  const draft = detail?.draft ?? null;
+  useEffect(() => setApprovedRemovals([]), [draft?.id]);
+  const draftVersion = useMemo<VersionDto | null>(() => {
+    if (!draft || !detail) return null;
+    const base = versions.find((v) => v.id === draft.baseVersionId) ?? null;
+    const structure = resolveStructure(base?.structure ?? emptyStructure(detail.project.title), draft.patch, new Set(approvedRemovals), detail.project.title);
+    return {
+      id: `draft-${draft.id}`,
+      projectId: draft.projectId,
+      versionNumber: draft.baseVersionNumber + 1,
+      userInput: draft.userInput,
+      structure,
+      diff: computeProjectDiff(base?.structure ?? null, structure),
+      changeSummary: draft.changeSummary,
+      createdAt: draft.createdAt,
+    };
+    // eslint-disable-next-line react-hooks/exhaustive-deps
+  }, [draft, approvedRemovals, detail?.project.title]);
+  const previewingDraft = !!draftVersion && (!latestVersion || versionNumber === latestVersion.versionNumber);
+  const mapVersion = previewingDraft ? draftVersion : currentVersion;
+  const mapPrev = previewingDraft ? latestVersion : prevVersion;
+
   return (
     <div className="flex h-screen overflow-hidden bg-bg text-fg">
       <Sidebar
@@ -241,6 +333,8 @@ export default function Studio() {
           setVersionNumber(n);
           setSelectedNodeId(null);
         }}
+        hasDraft={!!draft}
+        onRevert={handleRevert}
       />
 
       <div className="flex min-w-0 flex-1 flex-col">
@@ -266,7 +360,7 @@ export default function Studio() {
           <main className="relative min-w-0 flex-1">
             {!detail ? (
               <Dashboard projects={projects} onOpen={openProject} onNew={() => setNewProjectOpen(true)} />
-            ) : !currentVersion ? (
+            ) : !mapVersion ? (
               <EmptyState
                 icon={<FolderKanban className="h-10 w-10" />}
                 title="Bu projenin henüz versiyonu yok"
@@ -274,8 +368,9 @@ export default function Studio() {
               />
             ) : view === "map" ? (
               <FlowMap
-                version={currentVersion}
-                prevVersion={prevVersion}
+                version={mapVersion}
+                prevVersion={mapPrev}
+                isDraft={previewingDraft}
                 showRemoved={showRemoved}
                 onToggleRemoved={() => setShowRemoved((v) => !v)}
                 selectedNodeId={selectedNodeId}
@@ -285,22 +380,32 @@ export default function Studio() {
                 }}
               />
             ) : (
-              <StructureView versions={versions} currentVersionNumber={versionNumber} />
+              <StructureView
+                versions={previewingDraft && draftVersion ? [...versions, draftVersion] : versions}
+                currentVersionNumber={previewingDraft && draftVersion ? draftVersion.versionNumber : versionNumber}
+              />
             )}
 
             {busy && (
               <div className="absolute inset-0 z-20 flex flex-col items-center justify-center gap-3 bg-bg/75 backdrop-blur-[2px]">
                 <Spinner className="h-8 w-8 text-accent2" />
-                <p className="text-sm text-muted">{busy.message}</p>
+                <p className="max-w-md text-center text-sm text-muted">
+                  <BusyText message={busy.message} startedAt={busy.startedAt} stage={busy.stage} />
+                </p>
               </div>
             )}
           </main>
 
           <RightPanel
             detail={detail}
-            currentVersion={currentVersion}
-            prevVersion={prevVersion}
+            currentVersion={mapVersion}
+            prevVersion={mapPrev}
             latestVersion={latestVersion}
+            draftPreview={draftVersion}
+            approvedRemovals={approvedRemovals}
+            onToggleRemoval={(key) => setApprovedRemovals((a) => (a.includes(key) ? a.filter((k) => k !== key) : [...a, key]))}
+            onAcceptDraft={handleAcceptDraft}
+            onRejectDraft={handleRejectDraft}
             selectedNodeId={selectedNodeId}
             tab={rightTab}
             onTabChange={setRightTab}

@@ -90,6 +90,8 @@ const nodeTypes = { studio: StudioNode };
 interface Props {
   version: VersionDto;
   prevVersion: VersionDto | null;
+  /** Kabul bekleyen taslak mı gösteriliyor (başlık metni değişir). */
+  isDraft?: boolean;
   showRemoved: boolean;
   onToggleRemoved: () => void;
   selectedNodeId: string | null;
@@ -223,7 +225,7 @@ export default function FlowMap(p: Props) {
       <div className="pointer-events-none absolute left-3 top-3 z-10 space-y-2">
         <div className="pointer-events-auto rounded-lg border border-edge bg-panel/95 px-3 py-2 text-[11px] shadow-lg">
           <p className="mb-1.5 font-semibold text-fg">
-            v{p.version.versionNumber} — önceki versiyona göre fark
+            {p.isDraft ? `Taslak (v${p.version.versionNumber} olacak)` : `v${p.version.versionNumber}`} — önceki versiyona göre fark
           </p>
           <div className="space-y-1 text-muted">
             <p><span className="mr-1.5 inline-block h-2 w-2 rounded-full bg-added" />Yeşil: yeni eklendi</p>

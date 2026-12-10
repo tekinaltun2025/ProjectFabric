@@ -3,10 +3,27 @@
 import * as Dialog from "@radix-ui/react-dialog";
 import { Loader2, X } from "lucide-react";
 import clsx from "clsx";
+import { useEffect, useState } from "react";
 import type { ReactNode, ButtonHTMLAttributes, InputHTMLAttributes, TextareaHTMLAttributes, SelectHTMLAttributes } from "react";
 
 export function Spinner({ className }: { className?: string }) {
   return <Loader2 className={clsx("animate-spin", className ?? "h-4 w-4")} />;
+}
+
+/** Uzun işlerde (C-07): işin adı + geçen süre + (varsa) sunucudan gelen aşama. Kendi saniye sayacını tutar. */
+export function BusyText({ message, startedAt, stage }: { message: string; startedAt: number; stage?: string }) {
+  const [, tick] = useState(0);
+  useEffect(() => {
+    const t = setInterval(() => tick((n) => n + 1), 1000);
+    return () => clearInterval(t);
+  }, []);
+  const sec = Math.max(0, Math.floor((Date.now() - startedAt) / 1000));
+  const elapsed = sec < 60 ? `${sec} sn` : `${Math.floor(sec / 60)} dk ${String(sec % 60).padStart(2, "0")} sn`;
+  return (
+    <>
+      {message} <span className="text-muted/70">· geçen süre {elapsed}{stage ? ` · ${stage}` : ""}</span>
+    </>
+  );
 }
 
 type ButtonProps = ButtonHTMLAttributes<HTMLButtonElement> & {
