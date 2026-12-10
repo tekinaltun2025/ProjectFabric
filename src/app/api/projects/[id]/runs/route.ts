@@ -1,0 +1,34 @@
+import { ok, handlerError, guardWrite } from "@/lib/api-utils";
+import { getCurrentUserId } from "@/lib/auth-user";
+import { getProjectRow } from "@/lib/projects";
+import { getActiveRun, startRun } from "@/lib/runs/runner";
+import { listRuns } from "@/lib/runs/store";
+
+export const runtime = "nodejs";
+export const dynamic = "force-dynamic";
+
+type Ctx = { params: Promise<{ id: string }> };
+
+/** GET: çalıştırma geçmişi (yeniden eskiye) ve bu projede sürmekte olan çalıştırma kimliği (panel yeniden bağlanır). */
+export async function GET(_req: Request, ctx: Ctx) {
+  try {
+    const { id } = await ctx.params;
+    getProjectRow(id, await getCurrentUserId());
+    const active = getActiveRun();
+    return ok({ runs: listRuns(id), activeRunId: active && active.projectId === id ? active.runId : null, busyElsewhere: Boolean(active && active.projectId !== id) });
+  } catch (err) {
+    return handlerError(err);
+  }
+}
+
+/** POST: "Kodla". Gövde gerekmez. 409: başka çalıştırma sürüyor ya da çalışma ağacı kirli. */
+export async function POST(req: Request, ctx: Ctx) {
+  try {
+    guardWrite(req);
+    const { id } = await ctx.params;
+    const userId = await getCurrentUserId();
+    return ok({ run: await startRun(id, userId) }, 201);
+  } catch (err) {
+    return handlerError(err);
+  }
+}

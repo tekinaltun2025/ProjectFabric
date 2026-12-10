@@ -1,0 +1,121 @@
+import { eq } from "drizzle-orm";
+import { getDb, schema } from "../db";
+import { ApiError, now } from "../api-utils";
+import { getAdapter } from "../agents";
+import { editProject, getLatestVersion, getProjectRow } from "../projects";
+import type { Op } from "../ops";
+import type { Structure } from "../types";
+import type { VersionDto } from "../dto";
+import { changedFiles, fileDiff, headCommit, isAncestorOfHead, repoToplevel, resetToCommit, safeRepoRelative, type ChangedFile } from "./git";
+import { getActiveRun } from "./runner";
+import { FINISHED, getRunRow, latestRunRow, runDto, updateRun, type RunDto } from "./store";
+import { validateWorkspacePath } from "./workspace";
+
+export interface WorkspaceDto {
+  path: string;
+  agentId: string | null;
+  lastCodedVersionId: string | null;
+}
+
+export function getWorkspace(projectId: string, userId: string): WorkspaceDto | null {
+  getProjectRow(projectId, userId);
+  const w = getDb().select().from(schema.projectWorkspaces).where(eq(schema.projectWorkspaces.projectId, projectId)).get();
+  return w ? { path: w.path, agentId: w.agentId, lastCodedVersionId: w.lastCodedVersionId } : null;
+}
+
+/** Çalışma klasörünü tanımlar/günceller. `path` verilirse doğrulanır; `agentId: null` genel ayara döner. */
+export async function setWorkspace(projectId: string, userId: string, input: { path?: string; agentId?: string | null }): Promise<WorkspaceDto> {
+  getProjectRow(projectId, userId);
+  if (getActiveRun()?.projectId === projectId) throw new ApiError("Çalıştırma sürerken çalışma klasörü değiştirilemez.", 409);
+  const db = getDb();
+  const cur = db.select().from(schema.projectWorkspaces).where(eq(schema.projectWorkspaces.projectId, projectId)).get();
+  if (input.agentId && !getAdapter(input.agentId)) throw new ApiError(`Bilinmeyen kod ajanı: ${input.agentId}`, 400);
+  if (!cur && input.path === undefined) throw new ApiError("Çalışma klasörü yolu gerekli.", 400);
+  const t = now();
+  if (!cur) {
+    const p = await validateWorkspacePath(input.path);
+    db.insert(schema.projectWorkspaces).values({ projectId, path: p, lastCodedVersionId: null, agentId: input.agentId ?? null, createdAt: t, updatedAt: t }).run();
+  } else {
+    const set: Partial<typeof cur> = { updatedAt: t };
+    if (input.path !== undefined) {
+      const p = await validateWorkspacePath(input.path);
+      if (p !== cur.path) {
+        set.path = p;
+        set.lastCodedVersionId = null; // başka klasör: kodlanmış durum bilinmiyor
+      }
+    }
+    if (input.agentId !== undefined) set.agentId = input.agentId;
+    db.update(schema.projectWorkspaces).set(set).where(eq(schema.projectWorkspaces.projectId, projectId)).run();
+  }
+  return getWorkspace(projectId, userId)!;
+}
+
+export function clearWorkspace(projectId: string, userId: string): void {
+  getProjectRow(projectId, userId);
+  if (getActiveRun()?.projectId === projectId) throw new ApiError("Çalıştırma sürerken çalışma klasörü kaldırılamaz.", 409);
+  getDb().delete(schema.projectWorkspaces).where(eq(schema.projectWorkspaces.projectId, projectId)).run();
+}
+
+async function runCwd(projectId: string, runId: string, userId: string) {
+  getProjectRow(projectId, userId);
+  const run = getRunRow(projectId, runId);
+  return { run, cwd: await validateWorkspacePath(run.cwd) };
+}
+
+/** Değişen dosyalar: ajan çıktısından değil `git diff <başlangıç>` ile. */
+export async function runFiles(projectId: string, runId: string, userId: string): Promise<ChangedFile[]> {
+  const { run, cwd } = await runCwd(projectId, runId, userId);
+  return changedFiles(cwd, run.startCommit);
+}
+
+export async function runFileDiff(projectId: string, runId: string, userId: string, userPath: string) {
+  const { run, cwd } = await runCwd(projectId, runId, userId);
+  let rel: string;
+  try {
+    rel = await safeRepoRelative(cwd, userPath);
+  } catch (e) {
+    throw new ApiError((e as Error).message, 400);
+  }
+  return { path: rel, ...(await fileDiff(cwd, run.startCommit, rel)) };
+}
+
+/**
+ * K-07 "Kabul et": seçilen düğümler LLM'siz tek yeni sürümde `done` olur (editProject), son kodlanan sürüm güncellenir.
+ * `nodeIds` verilmezse ajanın bildirdikleri kullanılır. Hiç düğüm yoksa sürüm yazılmaz ama son kodlanan sürüm yine güncellenir.
+ */
+export async function acceptRun(projectId: string, runId: string, userId: string, nodeIds?: string[]): Promise<{ run: RunDto; version: VersionDto | null }> {
+  getProjectRow(projectId, userId);
+  const run = getRunRow(projectId, runId);
+  if (!FINISHED.includes(run.status as never)) throw new ApiError("Yalnız bitmiş ve karara bağlanmamış çalıştırmalar kabul edilebilir.", 409);
+  const latest = getLatestVersion(projectId);
+  if (!latest) throw new ApiError("Projede sürüm yok.", 400);
+  const structure = JSON.parse(latest.structureJson) as Structure;
+  const byId = new Map(structure.nodes.map((n) => [n.id, n]));
+  const ids = [...new Set(nodeIds ?? (JSON.parse(run.reportedDoneJson) as string[]))];
+  const unknown = ids.filter((id) => !byId.has(id));
+  if (unknown.length) throw new ApiError(`Planda olmayan düğüm kimlikleri: ${unknown.slice(0, 5).join(", ")}`, 400);
+  const ops: Op[] = ids.filter((id) => byId.get(id)!.status !== "done").map((id) => ({ op: "update", kind: "node", id, changes: { status: "done" } }) as Op);
+  let version: VersionDto | null = null;
+  if (ops.length > 0) version = await editProject(projectId, ops, undefined, userId);
+  // Kodlama sürerken plan değişmediyse yeni (durumları işlenmiş) sürüm "kodlanmış" sayılır; aksi hâlde görev sürümü.
+  const lastCoded = latest.id === run.toVersionId && version ? version.id : run.toVersionId;
+  getDb().update(schema.projectWorkspaces).set({ lastCodedVersionId: lastCoded, updatedAt: now() }).where(eq(schema.projectWorkspaces.projectId, projectId)).run();
+  updateRun(runId, { status: "accepted" });
+  return { run: runDto(getRunRow(projectId, runId)), version };
+}
+
+/**
+ * K-03 "Geri al": çalışma klasörü kayıtlı başlangıç commit'ine döner (reset --hard + clean -fd). Sürüm yazılmaz.
+ * Yalnız projenin en son, bitmiş ve karara bağlanmamış çalıştırması için; başlangıç commit'i depo geçmişinde olmalı.
+ */
+export async function revertRun(projectId: string, runId: string, userId: string): Promise<RunDto> {
+  const { run, cwd } = await runCwd(projectId, runId, userId);
+  if (getActiveRun()) throw new ApiError("Bir çalıştırma sürerken geri alma yapılamaz.", 409);
+  if (!FINISHED.includes(run.status as never)) throw new ApiError("Bu çalıştırma geri alınamaz (kabul edilmiş, geri alınmış ya da sürüyor).", 409);
+  if (latestRunRow(projectId)?.id !== runId) throw new ApiError("Yalnız projenin en son çalıştırması geri alınabilir.", 409);
+  if ((await repoToplevel(cwd)) !== cwd) throw new ApiError("Çalışma klasörü artık bir git deposu kökü değil.", 409);
+  if (!(await isAncestorOfHead(cwd, run.startCommit))) throw new ApiError("Başlangıç commit'i bu deponun geçmişinde değil; geri alma yapılamaz.", 409);
+  await resetToCommit(cwd, run.startCommit);
+  updateRun(runId, { status: "reverted", endCommit: await headCommit(cwd) });
+  return runDto(getRunRow(projectId, runId));
+}

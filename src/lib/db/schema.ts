@@ -111,3 +111,41 @@ export const authCredentials = sqliteTable("auth_credentials", {
   passwordHash: text("password_hash").notNull(),
   updatedAt: integer("updated_at").notNull(),
 });
+
+/** Proje çalışma klasörü (Faz 4, K-01). */
+export const projectWorkspaces = sqliteTable("project_workspaces", {
+  projectId: text("project_id").primaryKey(),
+  path: text("path").notNull(),
+  lastCodedVersionId: text("last_coded_version_id"),
+  agentId: text("agent_id"),
+  createdAt: integer("created_at").notNull(),
+  updatedAt: integer("updated_at").notNull(),
+});
+
+/** Kod ajanı ayarları (kullanıcı başına tek satır, JSON). */
+export const agentSettings = sqliteTable("agent_settings", {
+  userId: text("user_id").primaryKey(),
+  configJson: text("config_json").notNull(),
+  updatedAt: integer("updated_at").notNull(),
+});
+
+/** Kod ajanı çalıştırma kayıtları (K-04). */
+export const agentRuns = sqliteTable("agent_runs", {
+  id: text("id").primaryKey(),
+  projectId: text("project_id").notNull(),
+  agentId: text("agent_id").notNull(),
+  fromVersionId: text("from_version_id"),
+  toVersionId: text("to_version_id"),
+  status: text("status").notNull(),
+  startedAt: integer("started_at").notNull(),
+  endedAt: integer("ended_at"),
+  startCommit: text("start_commit").notNull(),
+  endCommit: text("end_commit"),
+  logPath: text("log_path").notNull(),
+  cwd: text("cwd").notNull(),
+  exitCode: integer("exit_code"),
+  errorMessage: text("error_message"),
+  taskNodeIdsJson: text("task_node_ids_json").notNull().default("[]"),
+  reportedDoneJson: text("reported_done_json").notNull().default("[]"),
+  reportedNotes: text("reported_notes").notNull().default(""),
+});

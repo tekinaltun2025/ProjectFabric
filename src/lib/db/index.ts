@@ -96,6 +96,40 @@ CREATE TABLE IF NOT EXISTS app_settings (
   model_name TEXT NOT NULL DEFAULT 'gemini-3.5-flash-lite',
   temperature REAL NOT NULL DEFAULT 0.3
 );
+-- Faz 4 (Kodla): proje çalışma klasörü, ajan ayarı ve çalıştırma kayıtları.
+CREATE TABLE IF NOT EXISTS project_workspaces (
+  project_id TEXT PRIMARY KEY REFERENCES projects(id) ON DELETE CASCADE,
+  path TEXT NOT NULL,
+  last_coded_version_id TEXT,
+  agent_id TEXT,
+  created_at INTEGER NOT NULL,
+  updated_at INTEGER NOT NULL
+);
+CREATE TABLE IF NOT EXISTS agent_settings (
+  user_id TEXT PRIMARY KEY,
+  config_json TEXT NOT NULL,
+  updated_at INTEGER NOT NULL
+);
+CREATE TABLE IF NOT EXISTS agent_runs (
+  id TEXT PRIMARY KEY,
+  project_id TEXT NOT NULL REFERENCES projects(id) ON DELETE CASCADE,
+  agent_id TEXT NOT NULL,
+  from_version_id TEXT,
+  to_version_id TEXT,
+  status TEXT NOT NULL,
+  started_at INTEGER NOT NULL,
+  ended_at INTEGER,
+  start_commit TEXT NOT NULL,
+  end_commit TEXT,
+  log_path TEXT NOT NULL,
+  cwd TEXT NOT NULL,
+  exit_code INTEGER,
+  error_message TEXT,
+  task_node_ids_json TEXT NOT NULL DEFAULT '[]',
+  reported_done_json TEXT NOT NULL DEFAULT '[]',
+  reported_notes TEXT NOT NULL DEFAULT ''
+);
+CREATE INDEX IF NOT EXISTS idx_agent_runs_project ON agent_runs(project_id, started_at);
 CREATE TABLE IF NOT EXISTS auth_credentials (
   id TEXT PRIMARY KEY,
   password_hash TEXT NOT NULL,
