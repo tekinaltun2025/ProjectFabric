@@ -622,7 +622,7 @@ function NodeEditor({ node, nodes, baseNodes, isNew, onChange, onSelect }: {
             <span className="text-[10px] font-medium text-muted">Kabul ölçütleri (her satır sınanabilir bir madde: girdi/koşul ve beklenen sonuç)</span>
             {criteria.map((c, i) => (
               <div key={i} className="flex gap-1">
-                <Input className="py-1 text-xs" value={c} placeholder="Örn. Boş başlıkla kayıt denenirse hata gösterilir" onChange={(e) => setCriteria(criteria.map((x, j) => (j === i ? e.target.value : x)))} />
+                <Input className="py-1 text-xs" value={c} autoFocus={c === "" && i === criteria.length - 1} placeholder="Örn. Boş başlıkla kayıt denenirse hata gösterilir" onChange={(e) => setCriteria(criteria.map((x, j) => (j === i ? e.target.value : x)))} />
                 <Button size="sm" variant="ghost" aria-label="Ölçütü sil" onClick={() => setCriteria(criteria.filter((_, j) => j !== i))}><Trash2 className="h-3 w-3" /></Button>
               </div>
             ))}

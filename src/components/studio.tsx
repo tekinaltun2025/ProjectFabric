@@ -435,7 +435,7 @@ export default function Studio() {
         <div className="flex min-h-0 flex-1">
           <main className="relative min-w-0 flex-1">
             {detail?.testHealth.failing && (
-              <div className="absolute inset-x-0 top-0 z-10 flex items-center gap-2 border-b border-removed/40 bg-removed/15 px-3 py-1.5 text-xs text-removed backdrop-blur-[2px]" data-testid="tests-failing-banner">
+              <div className="absolute bottom-2 left-2 z-20 flex max-w-[70%] items-center gap-2 rounded-md border border-removed/40 bg-panel px-3 py-1.5 text-xs text-removed shadow-lg" data-testid="tests-failing-banner">
                 <AlertTriangle className="h-3.5 w-3.5 shrink-0" />
                 <span>
                   Testler kalıyor (son test: {detail.testHealth.lastRun?.statusLabel}).

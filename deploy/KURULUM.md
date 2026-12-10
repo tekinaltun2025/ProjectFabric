@@ -128,6 +128,18 @@ Uygulama kendi kod ajanı getirmez. Bu yolun çalışması için senin tarafınd
 5. Yerel model bu bilgisayarın belleğini kullanır. Bu makinede iki ağır iş aynı anda çalışınca oturum çökmüştü: yerel modelle kodlama sürerken başka ağır iş çalıştırma. Ajan için bellek sınırı Ayarlar'dadır (varsayılan 8G).
 6. API anahtarı yalnız sunucuda saklanır; ajan sürecine yalnız seçili bağlantının anahtarı verilir. Adresi değiştirirsen anahtarı yeniden girmen gerekir.
 
+## 10. Test aşaması (Faz 5): ek kurulum gerekmez
+
+Veritabanı değişiklikleri yalnız eklemelidir (yeni tablolar `test_runs`, `node_tests`, `manual_checks`; yeni sütunlar `project_workspaces.test_command`, `project_workspaces.test_result_file`, `agent_runs.parent_run_id/round/max_fix_rounds`). Uygulama açılırken kendiliğinden eklenir; kayıtlı projelerin sürüm satırlarına dokunulmaz. Eski sürümlerde `acceptance` alanı yoktur; boş liste sayılır ve fark hesabında "değişti" üretmez.
+
+Kullanım:
+
+- Kodla sekmesinde "Test ayarları": **Test komutu** (örn. `npm test`) kabuk olmadan çalışır; boşlukla bölünür, `|` `&&` `;` gibi işleçler çalışmaz. Komutun ilk sözcüğü servisin `PATH`'inde (`~/.local/bin:/usr/local/bin:/usr/bin:/bin`) bulunmalı ya da mutlak yol / çalışma klasörü içinde `./betik` olmalı. Test komutu sunucuyla aynı kullanıcı olarak çalışır; yalnız güvendiğiniz depolarda tanımlayın.
+- **Sonuç dosyası** (isteğe bağlı): JUnit XML yolu, çalışma klasörüne göreli. Tanımlıysa "bozuldu" rozeti düğüm düzeyinde çalışır; yoksa yalnız "testler kalıyor" uyarısı çıkar.
+- Unity projelerinde testleri sessiz (ses çalmayan, başsız) çalıştıran bir komut kullanın.
+- Ayarlar > Kod ajanı: **Düzeltme turu** (varsayılan 3; 0 = kapalı), **Çıktı satırı** (varsayılan 200), **Test süre sınırı** (varsayılan 15 dk).
+- Test, ajan çalıştırmasıyla aynı bellek sınırı sarmalıyla (`systemd-run`) çalışır.
+
 ## Geri dönüş
 
 Yeni sürüm sorun çıkarırsa, sırayla:

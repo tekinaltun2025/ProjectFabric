@@ -202,16 +202,20 @@ export default function CodePanel({ projectId, nodes, visible, onCodingNodes, on
   const testOutRef = useRef<HTMLDivElement>(null);
   const testStickRef = useRef(true);
 
+  // Proje değişince eski projenin geç gelen yanıtı yeni projenin durumunu ezmesin.
+  const currentProject = useRef(projectId);
+  currentProject.current = projectId;
   const reload = useCallback(async () => {
     try {
       const [w, r, t] = await Promise.all([clientApi.getWorkspace(projectId), clientApi.listRuns(projectId), clientApi.listTests(projectId)]);
+      if (currentProject.current !== projectId) return null;
       setWs(w.workspace);
       setRunsInfo(r);
       setTestsInfo({ tests: t.tests, health: t.health });
       setLoadError(null);
       return r;
     } catch (e) {
-      setLoadError(e instanceof Error ? e.message : String(e));
+      if (currentProject.current === projectId) setLoadError(e instanceof Error ? e.message : String(e));
       return null;
     }
   }, [projectId]);
