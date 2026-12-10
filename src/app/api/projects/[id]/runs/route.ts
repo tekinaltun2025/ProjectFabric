@@ -1,4 +1,5 @@
-import { ok, handlerError, guardWrite } from "@/lib/api-utils";
+import { z } from "zod";
+import { ok, fail, handlerError, guardWrite } from "@/lib/api-utils";
 import { getCurrentUserId } from "@/lib/auth-user";
 import { getProjectRow } from "@/lib/projects";
 import { getActiveRun, startRun } from "@/lib/runs/runner";
@@ -28,14 +29,19 @@ export async function GET(_req: Request, ctx: Ctx) {
   }
 }
 
-/** POST: "Kodla". Gövde gerekmez. 409: başka çalıştırma sürüyor ya da çalışma ağacı kirli. */
+const bodySchema = z.object({ planId: z.string().min(1).max(64).optional() });
+
+/** POST: "Kodla". Gövde gerekmez; adım adım kodlamada {planId}. 409: başka çalıştırma sürüyor, çalışma ağacı kirli ya da adım planı var. */
 export async function POST(req: Request, ctx: Ctx) {
   try {
     guardWrite(req);
     const { id } = await ctx.params;
     const userId = await getCurrentUserId();
-    return ok({ run: await startRun(id, userId) }, 201);
+    const raw = req.headers.get("content-length") === "0" || !req.headers.has("content-type") ? {} : await req.json().catch(() => ({}));
+    const body = bodySchema.parse(raw);
+    return ok({ run: await startRun(id, userId, { planId: body.planId }) }, 201);
   } catch (err) {
+    if (err instanceof z.ZodError) return fail("Geçersiz istek.");
     return handlerError(err);
   }
 }

@@ -8,13 +8,14 @@ import type { Op } from "../ops";
 import { acceptanceOf, normalizeStructure, type Structure } from "../types";
 import { buildTaskText } from "./task";
 import type { VersionDto } from "../dto";
-import { changedFiles, fileDiff, headCommit, isAncestorOfHead, repoToplevel, resetToCommit, safeRepoRelative, type ChangedFile } from "./git";
+import { changedFiles, dirtyPaths, fileDiff, headCommit, isAncestorOfHead, repoToplevel, resetToCommit, runGit, safeRepoRelative, type ChangedFile } from "./git";
 import { splitArgs } from "../agents/exec";
 import { validateResultFileSetting } from "./junit";
 import { nodesWithOpenManual } from "./records";
 import { getActiveRun } from "./runner";
 import { latestTestForRun } from "./test-store";
-import { FINISHED, getRunRow, latestRunRow, runDto, updateRun, type RunDto } from "./store";
+import { FINISHED, getPlanRow, getRunRow, latestRunRow, parseSteps, runDto, updateRun, type RunDto } from "./store";
+import { stepPlanDto, type StepPlanDto } from "./step-plans";
 import { validateWorkspacePath } from "./workspace";
 
 /** Kodlanacak işin özeti: son kodlanan sürümden en son sürüme (K-06 "Hazır" durumu). */
@@ -157,6 +158,20 @@ export interface AcceptResult {
   mode: "verified" | "done";
   /** "Doğrulandı" olamayıp "Tamamlandı" yapılan düğümler ve nedeni (T-08). */
   downgraded: { nodeId: string; reason: string }[];
+  /** Adım adım kodlamada kabulden sonraki plan; klasik çalıştırmada null. */
+  stepPlan: StepPlanDto | null;
+}
+
+/** Adım kabulü: değişiklikleri tek commit yapar (temizse atmaz). Depoda kimlik yoksa yalnız bu commit için yedek kimlik kullanılır. */
+async function commitStep(cwd: string, message: string): Promise<void> {
+  if ((await repoToplevel(cwd)) !== cwd) throw new ApiError("Çalışma klasörü artık bir git deposu kökü değil.", 409);
+  if ((await dirtyPaths(cwd)).length === 0) return;
+  const added = await runGit(cwd, ["add", "-A"]);
+  if (added.code !== 0) throw new ApiError(`Adımın değişiklikleri commit için hazırlanamadı: ${added.stderr.trim().slice(0, 300)}`, 500);
+  const has = async (key: string) => (await runGit(cwd, ["config", key])).stdout.trim() !== "";
+  const identity = (await has("user.name")) && (await has("user.email")) ? [] : ["-c", "user.name=Proje Evrim", "-c", "user.email=proje-evrim@localhost"];
+  const r = await runGit(cwd, [...identity, "commit", "-m", message.replace(/[\r\n]+/g, " ").trim().slice(0, 200)]);
+  if (r.code !== 0) throw new ApiError(`Adımın değişiklikleri commit edilemedi: ${(r.stderr || r.stdout).trim().slice(0, 300)}`, 500);
 }
 
 /**
@@ -184,6 +199,15 @@ export async function acceptRun(projectId: string, runId: string, userId: string
   const ids = [...new Set(nodeIds ?? runDto(run).chainReportedDone)];
   const unknown = ids.filter((id) => !byId.has(id));
   if (unknown.length) throw new ApiError(`Planda olmayan düğüm kimlikleri: ${unknown.slice(0, 5).join(", ")}`, 400);
+  const plan = run.planId ? getPlanRow(projectId, run.planId) : null;
+  const steps = plan ? parseSteps(plan) : [];
+  const step = plan ? steps[run.stepIndex ?? -1] : undefined;
+  if (plan) {
+    if (plan.status !== "active" || plan.currentStep !== run.stepIndex || !step) throw new ApiError("Bu çalıştırmanın adımı artık planın geçerli adımı değil.", 409);
+    const outside = ids.filter((id) => !step.nodeIds.includes(id));
+    if (outside.length) throw new ApiError(`Bu adımın dışında düğüm kimlikleri: ${outside.slice(0, 5).join(", ")}`, 400);
+    await commitStep(await validateWorkspacePath(run.cwd), `Adım ${plan.currentStep + 1}/${steps.length}: ${step.title}`);
+  }
   const open = mode === "verified" && run.toVersionId ? nodesWithOpenManual(projectId, run.toVersionId) : new Set<string>();
   const downgraded: AcceptResult["downgraded"] = [];
   const ops: Op[] = [];
@@ -200,16 +224,30 @@ export async function acceptRun(projectId: string, runId: string, userId: string
   }
   let version: VersionDto | null = null;
   if (ops.length > 0) version = await editProject(projectId, ops, undefined, userId, { allowVerified: true });
-  // Kodlama sürerken plan değişmediyse yeni (durumları işlenmiş) sürüm "kodlanmış" sayılır; aksi hâlde görev sürümü.
-  const lastCoded = latest.id === run.toVersionId && version ? version.id : run.toVersionId;
-  getDb().update(schema.projectWorkspaces).set({ lastCodedVersionId: lastCoded, updatedAt: now() }).where(eq(schema.projectWorkspaces.projectId, projectId)).run();
+  let stepPlan: StepPlanDto | null = null;
+  if (plan && step) {
+    // Sürüm yazıldıysa ve plan arada değişmediyse ucu yeni sürüme taşı; aksi hâlde uç sabit kalır.
+    const tip = version && latest.id === plan.tipVersionId ? version.id : plan.tipVersionId;
+    const left = step.nodeIds.filter((id) => !ids.includes(id));
+    if (left.length > 0 && !step.title.endsWith("(kalanlar)")) steps.splice(plan.currentStep + 1, 0, { title: `${step.title} (kalanlar)`, nodeIds: left, removedIds: [] });
+    const nextStep = plan.currentStep + 1;
+    const finished = nextStep >= steps.length;
+    getDb().update(schema.stepPlans).set({ stepsJson: JSON.stringify(steps), currentStep: nextStep, tipVersionId: tip, status: finished ? "done" : "active", updatedAt: now() }).where(eq(schema.stepPlans.id, plan.id)).run();
+    if (finished) getDb().update(schema.projectWorkspaces).set({ lastCodedVersionId: tip, updatedAt: now() }).where(eq(schema.projectWorkspaces.projectId, projectId)).run();
+    stepPlan = stepPlanDto(getPlanRow(projectId, plan.id));
+  } else {
+    // Kodlama sürerken plan değişmediyse yeni (durumları işlenmiş) sürüm "kodlanmış" sayılır; aksi hâlde görev sürümü.
+    const lastCoded = latest.id === run.toVersionId && version ? version.id : run.toVersionId;
+    getDb().update(schema.projectWorkspaces).set({ lastCodedVersionId: lastCoded, updatedAt: now() }).where(eq(schema.projectWorkspaces.projectId, projectId)).run();
+  }
   updateRun(runId, { status: "accepted" });
-  return { run: runDto(getRunRow(projectId, runId)), version, mode, downgraded };
+  return { run: runDto(getRunRow(projectId, runId)), version, mode, downgraded, stepPlan };
 }
 
 /**
  * K-03 "Geri al": çalışma klasörü kayıtlı başlangıç commit'ine döner (reset --hard + clean -fd). Sürüm yazılmaz.
  * Yalnız projenin en son, bitmiş ve karara bağlanmamış çalıştırması için; başlangıç commit'i depo geçmişinde olmalı.
+ * Adım çalıştırmasında başlangıç commit'i o adımın başlangıcıdır (önceki adımın commit'i); plan aynı adımda kalır.
  */
 export async function revertRun(projectId: string, runId: string, userId: string): Promise<RunDto> {
   const { run, cwd } = await runCwd(projectId, runId, userId);

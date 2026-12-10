@@ -16,9 +16,9 @@ import { readTailLines } from "./log";
 import { runsDir } from "./paths";
 import { killGroup, launchSupervised, memoryWrap, wrapWithMemoryLimit, type ProcOutcome, type SupervisedProc } from "./process";
 import { recordManualChecks, recordNodeTests } from "./records";
-import { FINISHED, getRunRow, latestRunRow, markInterrupted, runDto, updateRun, type RunDto, type RunStatus } from "./store";
+import { FINISHED, activePlanRow, getPlanRow, getRunRow, latestRunRow, markInterrupted, parseSteps, planHasUndecidedRun, planStructures, runDto, updateRun, type RunDto, type RunStatus } from "./store";
 import { testRunDto, updateTestRun, type StoredResult, type TestRunDto, type TestStatus } from "./test-store";
-import { buildFixTaskText, buildTaskText, parseResultBlock } from "./task";
+import { buildFixTaskText, buildStepTaskText, buildTaskText, parseResultBlock } from "./task";
 import { validateWorkspacePath } from "./workspace";
 
 /**
@@ -215,6 +215,9 @@ interface RoundMeta {
   startCommit: string;
   fromVersionId: string | null;
   toVersionId: string | null;
+  /** Adım adım kodlama: bağlı plan ve adım (düzeltme turları üst turdan devralır). */
+  planId: string | null;
+  stepIndex: number | null;
 }
 
 /**
@@ -239,6 +242,8 @@ function commitAgentLaunch(ctx: AgentCtx, p: Prepared, meta: RoundMeta, active: 
       parentRunId: meta.parentRunId,
       round: meta.round,
       maxFixRounds: ctx.maxFix,
+      planId: meta.planId,
+      stepIndex: meta.stepIndex,
     })
     .run();
   const a: Active = active ?? { projectId: ctx.projectId, runId: null, testRunId: null, proc: null, chainStopped: false };
@@ -266,20 +271,40 @@ function commitAgentLaunch(ctx: AgentCtx, p: Prepared, meta: RoundMeta, active: 
   return runDto(db.select().from(schema.agentRuns).where(eq(schema.agentRuns.id, p.runId)).get()!);
 }
 
-export async function startRun(projectId: string, userId: string): Promise<RunDto> {
+export async function startRun(projectId: string, userId: string, opts: { planId?: string } = {}): Promise<RunDto> {
   if (g.__shuttingDown) throw new ApiError("Sunucu kapanıyor.", 503);
   if (g.__activeRun || g.__runStarting) throw new ApiError("Başka bir kodlama ya da test çalıştırması sürüyor. Bitmesini bekleyin ya da durdurun.", 409);
   g.__runStarting = true;
   try {
     recoverInterruptedRuns();
     const db = getDb();
+    getProjectRow(projectId, userId);
+    const active = activePlanRow(projectId);
+    if (!opts.planId && active) {
+      throw new ApiError(`Bu projede adım adım kodlama sürüyor (Adım ${active.currentStep + 1}/${parseSteps(active).length}). Oradan devam et ya da adım adım kodlamayı bırak.`, 409);
+    }
+    const plan = opts.planId ? getPlanRow(projectId, opts.planId) : null;
+    if (plan && plan.status !== "active") throw new ApiError("Bu adım planı artık etkin değil.", 409);
+    if (plan && planHasUndecidedRun(projectId, plan.id)) throw new ApiError("Önce son çalıştırmayı onayla ya da geri al.", 409);
     const { ws, ...ctx } = await loadAgentCtx(projectId, userId);
-    const latest = getLatestVersion(projectId);
-    if (!latest) throw new ApiError("Kodlamak için önce projede bir sürüm olmalı.", 400);
-    const lastCoded = ws.lastCodedVersionId ? db.select().from(schema.projectVersions).where(eq(schema.projectVersions.id, ws.lastCodedVersionId)).get() : undefined;
-    const next = normalizeStructure(JSON.parse(latest.structureJson) as Structure, ctx.projectTitle);
-    const prev = lastCoded ? (JSON.parse(lastCoded.structureJson) as Structure) : null;
-    const task = buildTaskText(prev, next, ctx.projectTitle);
+    let task: ReturnType<typeof buildTaskText>;
+    let fromVersionId: string | null;
+    let toVersionId: string;
+    if (plan) {
+      const { prev, next } = planStructures(plan, ctx.projectTitle);
+      task = buildStepTaskText(prev, next, ctx.projectTitle, parseSteps(plan), plan.currentStep);
+      fromVersionId = plan.fromVersionId;
+      toVersionId = plan.toVersionId;
+    } else {
+      const latest = getLatestVersion(projectId);
+      if (!latest) throw new ApiError("Kodlamak için önce projede bir sürüm olmalı.", 400);
+      const lastCoded = ws.lastCodedVersionId ? db.select().from(schema.projectVersions).where(eq(schema.projectVersions.id, ws.lastCodedVersionId)).get() : undefined;
+      const next = normalizeStructure(JSON.parse(latest.structureJson) as Structure, ctx.projectTitle);
+      const prev = lastCoded ? (JSON.parse(lastCoded.structureJson) as Structure) : null;
+      task = buildTaskText(prev, next, ctx.projectTitle);
+      fromVersionId = lastCoded?.id ?? null;
+      toVersionId = latest.id;
+    }
     if (task.empty) throw new ApiError("Son kodlanan sürümden bu yana planda değişiklik yok; kodlanacak iş yok.", 400);
 
     const head = await headCommit(ctx.cwd);
@@ -290,7 +315,7 @@ export async function startRun(projectId: string, userId: string): Promise<RunDt
       throw new ApiError(`Çalışma klasöründe kaydedilmemiş değişiklikler var (${dirty.length} dosya): ${shown}${dirty.length > 10 ? ", …" : ""}. Önce commit edin ya da geri alın.`, 409);
     }
     const prepared = await prepareAgentLaunch(ctx, task);
-    return commitAgentLaunch(ctx, prepared, { parentRunId: null, round: 1, startCommit: head, fromVersionId: lastCoded?.id ?? null, toVersionId: latest.id }, null);
+    return commitAgentLaunch(ctx, prepared, { parentRunId: null, round: 1, startCommit: head, fromVersionId, toVersionId, planId: plan?.id ?? null, stepIndex: plan?.currentStep ?? null }, null);
   } finally {
     g.__runStarting = false;
   }
@@ -540,7 +565,7 @@ async function prepareFixRound(ctx: AgentCtx, parent: ReturnType<typeof getRunRo
   });
   const p = await prepareAgentLaunch(ctx, { text, nodeIds: taskNodeIds });
   // Başlangıç commit'i İLK çalıştırmanınki kalır: "Geri al" tüm turları geri alır.
-  return { p, parentId: parent.id, meta: { parentRunId: parent.id, round, startCommit: parent.startCommit, fromVersionId: parent.fromVersionId, toVersionId: parent.toVersionId } };
+  return { p, parentId: parent.id, meta: { parentRunId: parent.id, round, startCommit: parent.startCommit, fromVersionId: parent.fromVersionId, toVersionId: parent.toVersionId, planId: parent.planId, stepIndex: parent.stepIndex } };
 }
 
 /**

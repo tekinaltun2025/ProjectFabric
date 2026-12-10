@@ -16,6 +16,7 @@ import type { ProfileDto } from "./agents/profiles";
 import type { PreflightResult } from "./agents/preflight";
 import type { RunDto } from "./runs/store";
 import type { AcceptResult, WorkspaceDto } from "./runs/actions";
+import type { StepPlanDto } from "./runs/step-plans";
 import type { ManualCheckDto } from "./runs/records";
 import type { TestHealthDto, TestRunDto } from "./runs/test-store";
 import type { ChangedFile } from "./runs/git";
@@ -79,7 +80,11 @@ export const clientApi = {
   saveWorkspace: (pid: string, b: { path?: string; agentId?: string | null; modelProfileId?: string | null; testCommand?: string | null; testResultFile?: string | null }) =>
     api<{ workspace: WorkspaceDto }>(`/api/projects/${pid}/workspace`, { method: "PUT", body: JSON.stringify(b) }),
   listRuns: (pid: string) => api<RunsInfoDto>(`/api/projects/${pid}/runs`),
-  startRun: (pid: string) => post<{ run: RunDto }>(`/api/projects/${pid}/runs`),
+  startRun: (pid: string, planId?: string) => post<{ run: RunDto }>(`/api/projects/${pid}/runs`, planId ? { planId } : undefined),
+  // --- adım adım kodlama ---
+  getStepPlan: (pid: string) => api<{ stepPlan: StepPlanDto | null }>(`/api/projects/${pid}/step-plan`),
+  createStepPlan: (pid: string) => post<{ stepPlan: StepPlanDto }>(`/api/projects/${pid}/step-plan`),
+  cancelStepPlan: (pid: string) => api<{ stepPlan: null }>(`/api/projects/${pid}/step-plan`, { method: "DELETE" }),
   stopRun: (pid: string, rid: string) => post<{ run: RunDto }>(`/api/projects/${pid}/runs/${rid}/stop`),
   runFiles: (pid: string, rid: string) => api<{ files: ChangedFile[] }>(`/api/projects/${pid}/runs/${rid}/files`),
   runDiff: (pid: string, rid: string, path: string) =>

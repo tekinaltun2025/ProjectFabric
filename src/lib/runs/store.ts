@@ -1,6 +1,8 @@
 import { and, desc, eq, ne, or } from "drizzle-orm";
 import { getDb, schema } from "../db";
 import { ApiError, now } from "../api-utils";
+import { normalizeStructure, type Structure } from "../types";
+import type { Step } from "./steps";
 import { logSize } from "./log";
 import { latestTestForRun, markTestsInterrupted, testRunDto, type TestRunDto } from "./test-store";
 
@@ -47,6 +49,9 @@ export interface RunDto {
   chainReportedDone: string[];
   /** Bu çalıştırmaya bağlı en son test çalıştırması (T-03). */
   latestTest: TestRunDto | null;
+  /** Adım adım kodlama: bağlı plan ve adım sırası (0 tabanlı); klasik çalıştırmada null. */
+  planId: string | null;
+  stepIndex: number | null;
 }
 
 type Row = typeof schema.agentRuns.$inferSelect;
@@ -93,6 +98,8 @@ export function runDto(r: Row): RunDto {
     maxFixRounds: r.maxFixRounds,
     chainReportedDone: [...done],
     latestTest: lt ? testRunDto(lt) : null,
+    planId: r.planId,
+    stepIndex: r.stepIndex,
   };
 }
 
@@ -124,4 +131,44 @@ export function markInterrupted(exceptRunId: string | null, exceptTestId: string
     .where(where)
     .run().changes;
   return n + markTestsInterrupted(exceptTestId, shutdown);
+}
+
+/* ---------------- adım adım kodlama planı (satır erişimi) ---------------- */
+
+export type PlanRow = typeof schema.stepPlans.$inferSelect;
+
+export const parseSteps = (r: PlanRow): Step[] => JSON.parse(r.stepsJson) as Step[];
+
+export function activePlanRow(projectId: string): PlanRow | undefined {
+  return getDb()
+    .select()
+    .from(schema.stepPlans)
+    .where(and(eq(schema.stepPlans.projectId, projectId), eq(schema.stepPlans.status, "active")))
+    .orderBy(desc(schema.stepPlans.createdAt))
+    .get();
+}
+
+export function getPlanRow(projectId: string, planId: string): PlanRow {
+  const r = getDb().select().from(schema.stepPlans).where(and(eq(schema.stepPlans.id, planId), eq(schema.stepPlans.projectId, projectId))).get();
+  if (!r) throw new ApiError("Adım planı bulunamadı.", 404);
+  return r;
+}
+
+export function versionStructure(versionId: string | null): Structure | null {
+  if (!versionId) return null;
+  const v = getDb().select().from(schema.projectVersions).where(eq(schema.projectVersions.id, versionId)).get();
+  return v ? (JSON.parse(v.structureJson) as Structure) : null;
+}
+
+/** Planın başlangıç ve hedef yapıları (startRun ile aynı biçimde: hedef normalleştirilir). */
+export function planStructures(r: PlanRow, projectTitle: string): { prev: Structure | null; next: Structure } {
+  const to = versionStructure(r.toVersionId);
+  if (!to) throw new ApiError("Planın hedef sürümü bulunamadı.", 409);
+  return { prev: versionStructure(r.fromVersionId), next: normalizeStructure(to, projectTitle) };
+}
+
+/** Planın bu adımına bağlı en son çalıştırma bitmiş ama karara bağlanmamışsa true. */
+export function planHasUndecidedRun(projectId: string, planId: string): boolean {
+  const last = latestRunRow(projectId);
+  return Boolean(last && last.planId === planId && FINISHED.includes(last.status as RunStatus));
 }
