@@ -1,11 +1,11 @@
 "use client";
 
 import { useEffect, useMemo, useRef, useState, type ReactNode } from "react";
-import { Check, FileDiff, FlaskConical, Play, RotateCw, Square, Undo2 } from "lucide-react";
+import { Check, FileDiff, FlaskConical, ListOrdered, Play, RotateCw, Square, Undo2 } from "lucide-react";
 import clsx from "clsx";
 import type { StudioApi } from "../use-studio";
-import { formatDate, type ManualCheckDto, type RunDto, type TestRunDto } from "@/lib/client-api";
-import { agentTitle, notReady } from "./format";
+import { formatDate, type ManualCheckDto, type RunDto, type StepPlanDto, type TestRunDto } from "@/lib/client-api";
+import { TYPE_LABEL, agentTitle, notReady } from "./format";
 import { MAX_LINES, STATUS_TONE, TEST_TONE, elapsedText, isLocalUrl, useCodePanel, type CodePanelApi, type OutLine } from "../use-code-panel";
 import { Badge, BusyLine, Button, Checkbox, ChoiceList, Disclosure, Field, Fold, Input, Modal, Notice, Page, PageHeader, Select, Spinner } from "./ui";
 
@@ -283,6 +283,7 @@ function RunStep({ c, n, open, onToggle }: { c: CodePanelApi; n: StepId; open: b
   if (ws && plan) {
     if (running) summary = phase === "test" ? "Test çalışıyor…" : "Usta çalışıyor…";
     else if (phase === "decide" && shownRun) summary = `${shownRun.maxFixRounds > 0 && hasTests ? `Tur ${shownRun.round}/${shownRun.maxFixRounds + 1} · ` : ""}${shownRun.statusLabel}${shownRun.endedAt ? ` · ${elapsedText(Date.parse(shownRun.endedAt) - Date.parse(shownRun.startedAt))}` : ""}`;
+    else if (c.stepPlan) summary = `Adım adım: ${c.stepPlan.currentStep} / ${c.stepPlan.steps.length} adım tamam`;
     else summary = plan.toVersionNumber === null ? "Projede henüz sürüm yok." : plan.empty ? "Kodlanacak iş yok." : `${plan.fromVersionNumber === null ? "İlk kodlama" : `Sürüm ${plan.fromVersionNumber}`} → Sürüm ${plan.toVersionNumber}: ${counts(plan)}`;
   }
   return (
@@ -293,15 +294,21 @@ function RunStep({ c, n, open, onToggle }: { c: CodePanelApi; n: StepId; open: b
 }
 
 function ReadyRun({ c }: { c: CodePanelApi }) {
-  const { ws, agents, agent, runsInfo, testsInfo, hasTests, lastTest, notice, startError, actError, starting, acting, profile, start, runTests, isOpen, toggle, nodeTitle } = c;
+  const { ws, agents, agent, runsInfo, testsInfo, hasTests, lastTest, notice, startError, actError, starting, acting, profile, stepPlan, start, createStepPlan, cancelStepPlan, runTests, isOpen, toggle, nodeTitle } = c;
   const [confirmOpen, setConfirmOpen] = useState(false);
+  const [cancelOpen, setCancelOpen] = useState(false);
+  // Çalışma biçimi seçimi yereldir, saklanmaz.
+  const [mode, setMode] = useState<"once" | "steps">("once");
+  const keepRef = useRef<HTMLButtonElement>(null);
+  const cancelPlanRef = useRef<HTMLButtonElement>(null);
   const startRef = useRef<HTMLButtonElement>(null);
   const cancelRef = useRef<HTMLButtonElement>(null);
   if (!ws) return null;
   const plan = ws.plan;
   let blocked: string | null = null;
-  if (plan.toVersionNumber === null) blocked = "Önce plana bir ekleme yap.";
-  else if (plan.empty) blocked = "Kodlanacak iş yok. Plana yeni bir ekleme yapınca Kodla açılır.";
+  // Adım planı etkinken "kodlanacak iş yok" denetimi uygulanmaz: iş planda saklıdır.
+  if (!stepPlan && plan.toVersionNumber === null) blocked = "Önce plana bir ekleme yap.";
+  else if (!stepPlan && plan.empty) blocked = "Kodlanacak iş yok. Plana yeni bir ekleme yapınca Kodla açılır.";
   else if (!agents) blocked = "Usta bilgisi yükleniyor…";
   else if (agent && !agent.detect.installed) blocked = `${agent.label} bu bilgisayarda bulunamadı. ${agent.detect.hint ?? ""}`.trim();
   else if (runsInfo.busyElsewhere) blocked = "Başka bir projede kodlama sürüyor. Bitmesini bekle.";
@@ -309,6 +316,9 @@ function ReadyRun({ c }: { c: CodePanelApi }) {
   return (
     <>
       {notice && <Notice tone="added" role="status" testId="accept-notice">{notice}</Notice>}
+      {stepPlan ? (
+        <StepPlanView stepPlan={stepPlan} />
+      ) : (
       <p className="text-base">
         {plan.toVersionNumber === null ? (
           "Projede henüz sürüm yok."
@@ -321,6 +331,20 @@ function ReadyRun({ c }: { c: CodePanelApi }) {
           </>
         )}
       </p>
+      )}
+      {!stepPlan && plan.toVersionNumber !== null && !plan.empty && (
+        <div data-testid="mode-choice">
+        <ChoiceList
+          label="Çalışma biçimi"
+          value={mode}
+          onChange={setMode}
+          options={[
+            { value: "once", title: "Tek seferde", hint: "Bütün iş ustaya bir kerede verilir." },
+            { value: "steps", title: "Adım adım", hint: "İş küçük adımlara bölünür. Her adımdan sonra durur; sen onaylayınca sıradaki adımı başlatırsın." },
+          ]}
+        />
+        </div>
+      )}
       {agent?.sandbox === "yok" && <Notice tone="modified">Bu usta klasörün dışına da yazabilir. Başlamadan önce Usta adımındaki uyarıyı oku.</Notice>}
       {hasTests && health?.failing && health.lastRun && (
         <Notice tone="removed" testId="tests-failing">
@@ -337,9 +361,18 @@ function ReadyRun({ c }: { c: CodePanelApi }) {
       {startError && <Notice tone="removed" role="alert">{startError}</Notice>}
       {actError && <Notice tone="removed" role="alert">{actError}</Notice>}
       <div className="flex flex-wrap items-center gap-3">
-        <Button ref={startRef} variant="primary" onClick={() => setConfirmOpen(true)} busy={starting !== null} disabled={!!blocked} data-testid="start-btn">
-          <Play aria-hidden className="h-4 w-4" /> Kodla
-        </Button>
+        {!stepPlan && mode === "steps" ? (
+          <Button variant="primary" onClick={() => void createStepPlan()} busy={acting === "plan"} disabled={!!blocked || !!acting} data-testid="split-btn">
+            <ListOrdered aria-hidden className="h-4 w-4" /> Adımlara böl
+          </Button>
+        ) : (
+          <Button ref={startRef} variant="primary" onClick={() => setConfirmOpen(true)} busy={starting !== null} disabled={!!blocked} data-testid="start-btn">
+            <Play aria-hidden className="h-4 w-4" /> {stepPlan ? `Adım ${stepPlan.currentStep + 1}: başlat` : "Kodla"}
+          </Button>
+        )}
+        {stepPlan && (
+          <Button ref={keepRef} variant="text" onClick={() => setCancelOpen(true)} disabled={!!acting || starting !== null} data-testid="plan-cancel-btn">Adım adım kodlamayı bırak</Button>
+        )}
         {hasTests && (
           <Button onClick={runTests} busy={acting === "test"} disabled={!!acting || runsInfo.busyElsewhere} data-testid="run-tests-btn">
             <FlaskConical aria-hidden className="h-4 w-4" /> Testleri şimdi çalıştır
@@ -351,13 +384,30 @@ function ReadyRun({ c }: { c: CodePanelApi }) {
         open={confirmOpen}
         onOpenChange={setConfirmOpen}
         title="Kodlama başlasın mı?"
-        description={`${agent?.label ?? "Usta"}, ${ws.path.split("/").filter(Boolean).slice(-2).join("/")} klasöründe ${plan.added + plan.modified + plan.removed} iş için çalışacak. Bu, ustanın kendi hesabını ya da modelini kullanır.`}
+        description={
+          stepPlan
+            ? `${agent?.label ?? "Usta"}, ${ws.path.split("/").filter(Boolean).slice(-2).join("/")} klasöründe Adım ${stepPlan.currentStep + 1} / ${stepPlan.steps.length} (${stepPlan.steps[stepPlan.currentStep]?.title ?? ""}, ${(stepPlan.steps[stepPlan.currentStep]?.nodes.length ?? 0) + (stepPlan.steps[stepPlan.currentStep]?.removed.length ?? 0)} iş) için çalışacak. Bu, ustanın kendi hesabını ya da modelini kullanır.`
+            : `${agent?.label ?? "Usta"}, ${ws.path.split("/").filter(Boolean).slice(-2).join("/")} klasöründe ${plan.added + plan.modified + plan.removed} iş için çalışacak. Bu, ustanın kendi hesabını ya da modelini kullanır.`
+        }
         onOpenAutoFocus={(e) => { e.preventDefault(); cancelRef.current?.focus(); }}
         onCloseAutoFocus={(e) => { e.preventDefault(); startRef.current?.focus(); }}
       >
         <div className="flex items-center justify-end gap-2">
           <Button ref={cancelRef} variant="text" onClick={() => setConfirmOpen(false)} data-testid="start-cancel">Vazgeç</Button>
-          <Button variant="primary" onClick={() => { setConfirmOpen(false); void start(); }} data-testid="start-confirm">Başlat</Button>
+          <Button variant="primary" onClick={() => { setConfirmOpen(false); void start(stepPlan?.id); }} data-testid="start-confirm">Başlat</Button>
+        </div>
+      </Modal>
+      <Modal
+        open={cancelOpen}
+        onOpenChange={setCancelOpen}
+        title="Adım adım kodlama bırakılsın mı?"
+        description="Onayladığın adımların kodu ve commit'leri kalır. Kalan iş sonraki kodlamada yeniden hesaplanır."
+        onOpenAutoFocus={(e) => { e.preventDefault(); cancelPlanRef.current?.focus(); }}
+        onCloseAutoFocus={(e) => { e.preventDefault(); keepRef.current?.focus(); }}
+      >
+        <div className="flex items-center justify-end gap-2">
+          <Button ref={cancelPlanRef} variant="text" onClick={() => setCancelOpen(false)} data-testid="plan-cancel-keep">Vazgeç</Button>
+          <Button variant="danger" onClick={() => { setCancelOpen(false); void cancelStepPlan(); }} data-testid="plan-cancel-confirm">Bırak</Button>
         </div>
       </Modal>
       {starting !== null && <BusyLine message={profile ? "Model bağlantısı denetleniyor, ardından usta başlatılıyor…" : "Usta başlatılıyor…"} startedAt={starting} />}
@@ -370,6 +420,60 @@ function ReadyRun({ c }: { c: CodePanelApi }) {
   );
 }
 
+const STEP_STATE: Record<"done" | "current" | "pending", { label: string; tone: "added" | "accent" | "neutral" }> = {
+  done: { label: "Tamam", tone: "added" },
+  current: { label: "Sıradaki", tone: "accent" },
+  pending: { label: "Bekliyor", tone: "neutral" },
+};
+
+/** Etkin adım planı: ilerleme, numaralı adımlar (sıradaki açık, ötekiler katlı). */
+function StepPlanView({ stepPlan }: { stepPlan: StepPlanDto }) {
+  const [open, setOpen] = useState<Record<number, boolean>>({});
+  return (
+    <div className="space-y-3" data-testid="step-plan">
+      <p className="text-base">Adım adım kodlama: {stepPlan.currentStep} / {stepPlan.steps.length} adım tamam.</p>
+      {stepPlan.skippedDone > 0 && <Notice>{stepPlan.skippedDone} iş zaten yapıldı işaretli; adımlara alınmadı.</Notice>}
+      <ol className="divide-y divide-edge rounded-[12px] border border-edge px-3">
+        {stepPlan.steps.map((st) => {
+          const isOpen = open[st.index] ?? st.state === "current";
+          const badge = STEP_STATE[st.state];
+          return (
+            <li key={st.index} data-testid={`step-row-${st.index}`}>
+              <Disclosure
+                title={`${st.index + 1}. ${st.title}`}
+                open={isOpen}
+                onToggle={() => setOpen((o) => ({ ...o, [st.index]: !isOpen }))}
+                summary={<><span>{st.nodes.length + st.removed.length} iş</span><Badge tone={badge.tone}>{badge.label}</Badge></>}
+              >
+                <ul className="space-y-1 text-base">
+                  {st.nodes.map((n) => (
+                    <li key={n.id}><span className="text-muted">{TYPE_LABEL[n.type as keyof typeof TYPE_LABEL] ?? n.type}</span> {n.title}</li>
+                  ))}
+                  {st.removed.map((n) => (
+                    <li key={n.id}>Kaldırılacak: {n.title}</li>
+                  ))}
+                </ul>
+              </Disclosure>
+            </li>
+          );
+        })}
+      </ol>
+    </div>
+  );
+}
+
+/** Gösterilen çalıştırma bir adımsa üstte hangi adım olduğunu söyler. */
+function StepLine({ run, stepPlan }: { run: RunDto | null; stepPlan: StepPlanDto | null }) {
+  if (!run || !run.planId || run.stepIndex === null) return null;
+  const plan = stepPlan && stepPlan.id === run.planId ? stepPlan : null;
+  const title = plan?.steps[run.stepIndex]?.title;
+  return (
+    <p className="text-base font-semibold" data-testid="step-line">
+      {plan ? `Adım ${run.stepIndex + 1} / ${plan.steps.length}${title ? `: ${title}` : ""}` : `Adım ${run.stepIndex + 1}`}
+    </p>
+  );
+}
+
 function Running({ c }: { c: CodePanelApi }) {
   const { phase, running, lastTest, shownRun, hasTests, acting, actError, stop, agentLabel, toggle, agentOpen, testOpen, agentLog, outRef, stickRef } = c;
   const run = running;
@@ -377,6 +481,7 @@ function Running({ c }: { c: CodePanelApi }) {
   const startedAt = run ? Date.parse(run.startedAt) : t ? Date.parse(t.startedAt) : Date.now();
   return (
     <>
+      <StepLine run={shownRun} stepPlan={c.stepPlan} />
       <div className="flex flex-wrap items-center gap-3">
         <Badge tone="accent" icon={<Spinner className="h-3 w-3" />}>{phase === "test" ? "Test çalışıyor" : "Çalışıyor"}</Badge>
         <span className="text-base text-muted">{run ? agentLabel(run.agentId) : "Test"} · geçen süre {elapsedText(Date.now() - startedAt)}</span>
@@ -517,8 +622,10 @@ function Decide({ c, run }: { c: CodePanelApi; run: RunDto }) {
     return m;
   }, [manual]);
   const busyAny = !!acting;
+  const isStep = Boolean(run.planId);
   return (
     <>
+      <StepLine run={run} stepPlan={c.stepPlan} />
       <div className="flex flex-wrap items-center gap-3">
         <Badge tone={STATUS_TONE[run.status] ?? "neutral"}>{run.statusLabel}</Badge>
         <span className="text-base text-muted">{c.agentLabel(run.agentId)}{run.endedAt ? ` · ${elapsedText(Date.parse(run.endedAt) - Date.parse(run.startedAt))}` : ""}</span>
@@ -616,7 +723,7 @@ function Decide({ c, run }: { c: CodePanelApi; run: RunDto }) {
       {actError && <Notice tone="removed" role="alert">{actError}</Notice>}
       {confirmRevert ? (
         <Notice tone="removed" role="alert">
-          <p>Çalışma klasörü ilk çalıştırmadan önceki hâline döner. Ustanın {run.round > 1 ? `${run.round} turdaki` : "bu çalıştırmadaki"} tüm değişiklikleri silinir. Plana yeni sürüm yazılmaz.</p>
+          <p>{isStep ? `Yalnız bu adım geri alınır: çalışma klasörü adımın başlangıcındaki hâline döner, önceki adımların commit'leri kalır. Ustanın ${run.round > 1 ? `${run.round} turdaki` : "bu adımdaki"} değişiklikleri silinir. Plan aynı adımda kalır.` : `Çalışma klasörü ilk çalıştırmadan önceki hâline döner. Ustanın ${run.round > 1 ? `${run.round} turdaki` : "bu çalıştırmadaki"} tüm değişiklikleri silinir. Plana yeni sürüm yazılmaz.`}</p>
           <div className="flex flex-wrap gap-2 pt-2">
             <Button variant="danger" onClick={() => void revert()} busy={acting === "revert"}>Evet, geri al</Button>
             <Button variant="text" onClick={() => setConfirmRevert(false)} disabled={acting === "revert"}>Vazgeç</Button>
@@ -634,10 +741,10 @@ function Decide({ c, run }: { c: CodePanelApi; run: RunDto }) {
         <div className="space-y-3">
           <div className="flex flex-wrap items-center gap-3">
             <Button variant="primary" onClick={() => void accept(false)} busy={acting === "accept"} disabled={busyAny || !canAccept} data-testid="accept-btn">
-              <Check aria-hidden className="h-4 w-4" /> Kabul et
+              <Check aria-hidden className="h-4 w-4" /> {isStep ? "Bu adımı onayla" : "Kabul et"}
             </Button>
             <Button variant="danger" onClick={() => setConfirmRevert(true)} disabled={busyAny} data-testid="revert-btn">
-              <Undo2 aria-hidden className="h-4 w-4" /> Geri al
+              <Undo2 aria-hidden className="h-4 w-4" /> {isStep ? "Bu adımı geri al" : "Geri al"}
             </Button>
             {hasTests && !canAccept && (
               <Button onClick={() => setConfirmForce(true)} disabled={busyAny} data-testid="force-btn">Yine de kabul et</Button>
@@ -649,7 +756,9 @@ function Decide({ c, run }: { c: CodePanelApi; run: RunDto }) {
             )}
           </div>
           <p className="text-sm text-muted">
-            {hasTests ? "Kabul et: testler geçtiyse işaretli düğümler tek yeni sürümde Doğrulandı olur." : "Kabul et: işaretli düğümler tek yeni sürümde Yapıldı olur."} Model çağrılmaz.
+            {isStep
+              ? `Onaylayınca bu adımın değişiklikleri proje klasöründe commit'lenir, işaretli düğümler ${hasTests ? "testler geçtiyse Doğrulandı" : "Yapıldı"} olur ve sıradaki adım gösterilir. İşaretlemediğin düğümler "kalanlar" adımı olarak sıraya girer. Model çağrılmaz.`
+              : `${hasTests ? "Kabul et: testler geçtiyse işaretli düğümler tek yeni sürümde Doğrulandı olur." : "Kabul et: işaretli düğümler tek yeni sürümde Yapıldı olur."} Model çağrılmaz.`}
           </p>
         </div>
       )}

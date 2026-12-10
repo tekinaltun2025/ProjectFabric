@@ -52,7 +52,7 @@ export interface AgentInfoDto {
   customModelNote: string;
   detect: DetectResult;
 }
-export type { AgentConfig, ProfileDto, PreflightResult, RunDto, WorkspaceDto, ChangedFile, AcceptResult, ManualCheckDto, TestHealthDto, TestRunDto };
+export type { AgentConfig, ProfileDto, PreflightResult, RunDto, WorkspaceDto, ChangedFile, AcceptResult, ManualCheckDto, TestHealthDto, TestRunDto, StepPlanDto };
 export interface ProfileBody {
   label: string;
   baseUrl: string;

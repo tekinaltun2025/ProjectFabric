@@ -426,7 +426,7 @@ export default function CodePanel({ projectId, nodes, visible, onCodingNodes, on
       )}
       {startError && <p className="rounded-md border border-removed/40 bg-removed/10 p-2.5 text-xs text-removed">{startError}</p>}
       {actError && <p className="rounded-md border border-removed/40 bg-removed/10 p-2.5 text-xs text-removed">{actError}</p>}
-      <Button variant="primary" className="w-full" onClick={start} busy={starting !== null} disabled={!!blocked}>
+      <Button variant="primary" className="w-full" onClick={() => void start()} busy={starting !== null} disabled={!!blocked}>
         <Play className="h-4 w-4" /> Kodla
       </Button>
       {blocked && <p className="text-[11px] text-muted">{blocked}</p>}

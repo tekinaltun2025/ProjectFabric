@@ -10,6 +10,7 @@ import {
   type ProfileDto,
   type RunDto,
   type RunsInfoDto,
+  type StepPlanDto,
   type TestHealthDto,
   type TestRunDto,
   type WorkspaceDto,
@@ -138,6 +139,8 @@ export function useCodePanel({ projectId, nodes, visible, onCodingNodes, onAccep
   const [agents, setAgents] = useState<{ list: AgentInfoDto[]; config: AgentConfig } | null>(null);
   const [profiles, setProfiles] = useState<ProfileDto[]>([]);
   const [ws, setWs] = useState<WorkspaceDto | null | undefined>(undefined);
+  /** Etkin adım adım kodlama planı (yoksa null). */
+  const [stepPlan, setStepPlan] = useState<StepPlanDto | null>(null);
   const [runsInfo, setRunsInfo] = useState<RunsInfoDto>({ runs: [], activeRunId: null, activeTestRunId: null, busyElsewhere: false });
   const [testsInfo, setTestsInfo] = useState<{ tests: TestRunDto[]; health: TestHealthDto | null }>({ tests: [], health: null });
   const [loadError, setLoadError] = useState<string | null>(null);
@@ -157,7 +160,7 @@ export function useCodePanel({ projectId, nodes, visible, onCodingNodes, onAccep
   const [manual, setManual] = useState<ManualCheckDto[]>([]);
   const [confirmRevert, setConfirmRevert] = useState(false);
   const [confirmForce, setConfirmForce] = useState(false);
-  const [acting, setActing] = useState<"accept" | "force" | "revert" | "stop" | "test" | null>(null);
+  const [acting, setActing] = useState<"accept" | "force" | "revert" | "stop" | "test" | "plan" | null>(null);
   const [actError, setActError] = useState<string | null>(null);
   const [notice, setNotice] = useState<string | null>(null);
   const [openKeys, setOpenKeys] = useState<Record<string, boolean>>({});
@@ -172,11 +175,12 @@ export function useCodePanel({ projectId, nodes, visible, onCodingNodes, onAccep
   currentProject.current = projectId;
   const reload = useCallback(async () => {
     try {
-      const [w, r, t] = await Promise.all([clientApi.getWorkspace(projectId), clientApi.listRuns(projectId), clientApi.listTests(projectId)]);
+      const [w, r, t, sp] = await Promise.all([clientApi.getWorkspace(projectId), clientApi.listRuns(projectId), clientApi.listTests(projectId), clientApi.getStepPlan(projectId)]);
       if (currentProject.current !== projectId) return null;
       setWs(w.workspace);
       setRunsInfo(r);
       setTestsInfo({ tests: t.tests, health: t.health });
+      setStepPlan(sp.stepPlan);
       setLoadError(null);
       return r;
     } catch (e) {
@@ -188,6 +192,7 @@ export function useCodePanel({ projectId, nodes, visible, onCodingNodes, onAccep
   // Proje değişince her şey sıfırlanır; yenileme sırasında sürmekte olan çalıştırma listeden bulunup yeniden bağlanılır.
   useEffect(() => {
     setWs(undefined);
+    setStepPlan(null);
     setRunsInfo({ runs: [], activeRunId: null, activeTestRunId: null, busyElsewhere: false });
     setTestsInfo({ tests: [], health: null });
     setFiles(null);
@@ -333,12 +338,13 @@ export function useCodePanel({ projectId, nodes, visible, onCodingNodes, onAccep
     }
   };
 
-  const start = async () => {
+  /** `planId` verilirse adım adım kodlamanın sıradaki adımı başlar; verilmezse bütün iş tek seferde. */
+  const start = async (planId?: string) => {
     setStartError(null);
     setNotice(null);
     setStarting(Date.now());
     try {
-      await clientApi.startRun(projectId);
+      await clientApi.startRun(projectId, planId);
       stickRef.current = true;
       await reload();
     } catch (e) {
@@ -346,6 +352,39 @@ export function useCodePanel({ projectId, nodes, visible, onCodingNodes, onAccep
       void reload();
     } finally {
       setStarting(null);
+    }
+  };
+
+  /** İşi adımlara böler (hiçbir çalıştırma başlatmaz). */
+  const createStepPlan = async () => {
+    setActing("plan");
+    setActError(null);
+    setStartError(null);
+    setNotice(null);
+    try {
+      const { stepPlan: p } = await clientApi.createStepPlan(projectId);
+      setStepPlan(p);
+      await reload();
+    } catch (e) {
+      setActError(e instanceof Error ? e.message : String(e));
+    } finally {
+      setActing(null);
+    }
+  };
+
+  /** Adım adım kodlamayı bırakır; onaylanmış adımların kodu ve commit'leri kalır. */
+  const cancelStepPlan = async () => {
+    setActing("plan");
+    setActError(null);
+    setStartError(null);
+    try {
+      await clientApi.cancelStepPlan(projectId);
+      setStepPlan(null);
+      await reload();
+    } catch (e) {
+      setActError(e instanceof Error ? e.message : String(e));
+    } finally {
+      setActing(null);
     }
   };
 
@@ -384,7 +423,9 @@ export function useCodePanel({ projectId, nodes, visible, onCodingNodes, onAccep
     setActError(null);
     try {
       const res = await clientApi.acceptRun(projectId, pending.id, [...checked], force);
-      const parts = [res.mode === "verified" ? `Düğümler "${words.verified}" oldu.` : `Düğümler "${words.done}" olarak işlendi (testler doğrulamadı).`];
+      const parts = res.stepPlan && pending.stepIndex !== null
+        ? [res.stepPlan.status === "done" ? "Bütün adımlar tamamlandı." : `Adım ${pending.stepIndex + 1} onaylandı ve commit'lendi. Sıradaki: Adım ${res.stepPlan.currentStep + 1}.`]
+        : [res.mode === "verified" ? `Düğümler "${words.verified}" oldu.` : `Düğümler "${words.done}" olarak işlendi (testler doğrulamadı).`];
       if (res.downgraded.length > 0) parts.push(`${res.downgraded.map((d) => nodeTitle(d.nodeId)).join(", ")}: ${res.downgraded[0].reason}`);
       setNotice(parts.join(" "));
       onAccepted(res.version?.versionNumber ?? null, parts.join(" "));
@@ -440,12 +481,12 @@ export function useCodePanel({ projectId, nodes, visible, onCodingNodes, onAccep
   };
 
   return {
-    ws, setWs, agents, profiles, runsInfo, testsInfo, loadError, reload,
+    ws, setWs, stepPlan, agents, profiles, runsInfo, testsInfo, loadError, reload,
     pathInput, setPathInput, cmdInput, setCmdInput, resultInput, setResultInput, draft, setDraft, pathBusy, pathError,
     starting, startError, files, openFile, diff, checked, setChecked, manual, confirmRevert, setConfirmRevert, confirmForce, setConfirmForce,
     acting, actError, notice, isOpen, toggle, outRef, stickRef, testOutRef, testStickRef, agentLog, testLog, agentOpen, testOpen,
     latest, pending, running, standaloneTest, phase, shownRun, hasTests, lastTest, agentId, agent, profile, agentLabel, nodeTitle,
-    savePath, saveChoice, start, stop, runTests, accept, revert, toggleManual, showDiff,
+    savePath, saveChoice, start, createStepPlan, cancelStepPlan, stop, runTests, accept, revert, toggleManual, showDiff,
   };
 }
 
