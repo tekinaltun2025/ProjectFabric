@@ -5,7 +5,7 @@ import { Check } from "lucide-react";
 import clsx from "clsx";
 import type { ClarifySessionDto } from "@/lib/dto";
 import type { BusyState } from "../use-studio";
-import { BusyLine, Button, Fold, Input } from "./ui";
+import { BusyLine, Button, Fold, Input, radioGroupKeyDown } from "./ui";
 
 /**
  * Sorular sayfası (tasarım belgesi 4.2): fikir kutusunun yukarı doğru açılmış hali. Üstte kullanıcının metni, altında sorular;
@@ -94,8 +94,8 @@ export default function ClarifyPage({
                 {idx + 1}. {q.text}
               </h3>
               {q.options.length > 0 && (
-                <div role="radiogroup" aria-labelledby={`q-${q.id}`} className="space-y-2">
-                  {q.options.map((opt) => {
+                <div role="radiogroup" aria-labelledby={`q-${q.id}`} onKeyDown={radioGroupKeyDown} className="space-y-2">
+                  {q.options.map((opt, oi) => {
                     const on = answers[q.id] === opt;
                     return (
                       <button
@@ -103,6 +103,7 @@ export default function ClarifyPage({
                         type="button"
                         role="radio"
                         aria-checked={on}
+                        tabIndex={on || (!q.options.includes(answers[q.id] ?? "") && oi === 0) ? 0 : -1}
                         disabled={anyBusy}
                         onClick={() => setAnswers((a) => ({ ...a, [q.id]: opt }))}
                         className={clsx(

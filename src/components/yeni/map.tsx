@@ -1,9 +1,9 @@
 "use client";
 
 import { useCallback, useEffect, useMemo, useRef } from "react";
-import { Background, BackgroundVariant, Handle, Position, ReactFlow, useEdgesState, useNodesState, type Edge, type NodeProps, type ReactFlowInstance } from "@xyflow/react";
+import { Background, BackgroundVariant, Handle, Position, ReactFlow, ReactFlowProvider, useEdgesState, useNodesState, useReactFlow, type Edge, type NodeProps, type ReactFlowInstance } from "@xyflow/react";
 import "@xyflow/react/dist/style.css";
-import { Boxes, CheckCircle2, Circle, Database, Loader, Monitor, Plug, Puzzle, Scale, ShieldCheck } from "lucide-react";
+import { Boxes, CheckCircle2, Circle, Database, Loader, Maximize2, Monitor, Plug, Plus, Minus, Puzzle, Scale, ShieldCheck } from "lucide-react";
 import clsx from "clsx";
 import type { VersionDto } from "@/lib/dto";
 import type { NodeType } from "@/lib/types";
@@ -11,7 +11,7 @@ import type { DiffStatus } from "@/lib/diff";
 import { buildFlowLayout, type StudioFlowNode, type StudioNodeData } from "../flow-layout";
 import { themeById } from "@/lib/themes";
 import { useDesign } from "../design-provider";
-import { Badge, Spinner } from "./ui";
+import { Badge, IconButton, Spinner } from "./ui";
 import { STATUS_TEXT, TYPE_LABEL } from "./format";
 
 const TYPE_ICON: Record<NodeType, typeof Boxes> = { module: Boxes, feature: Puzzle, data_model: Database, integration: Plug, rule: Scale, screen: Monitor };
@@ -19,7 +19,7 @@ const STATUS_ICON = { planned: Circle, in_progress: Loader, done: CheckCircle2, 
 
 // Tasarım belgesi 6.4: kart 240 genişlik, en az 72 yükseklik. Yerleşim için sabit yükseklik kullanılır.
 const NODE_W = 240;
-const NODE_H = 104;
+const NODE_H = 112;
 
 const DIFF_VAR: Record<Exclude<DiffStatus, "unchanged">, string> = { added: "var(--color-added)", modified: "var(--color-modified)", removed: "var(--color-removed)" };
 
@@ -81,11 +81,27 @@ interface Props {
   brokenIds: string[];
   /** Taslak gösteriliyorsa: başlangıç görünümü değişen düğümlere odaklanır. */
   focusChanged?: boolean;
+  /** Haritanın altında fikir kutusu gibi yüzen şeylerin kapladığı yükseklik (px): sığdırma bu payı düşer, son düğümler kutunun üstünde kalır. */
+  bottomReserve?: number;
   onSelectNode: (id: string) => void;
 }
 
-/** Yeni tasarımın haritası: yerleşim mantığı klasikle ortak (flow-layout.ts), kart yeniden çizilmiş. Yalnız harita görünür: gösterge, mini harita ve yakınlaştırma düğmesi yok. */
+/** Yeni tasarımın haritası: yerleşim mantığı klasikle ortak (flow-layout.ts), kart yeniden çizilmiş. Gösterge ve mini harita yok; sağ altta üç küçük gezinme düğmesi var (yakınlaştır, uzaklaştır, tümünü göster). */
 export default function PlanMap(p: Props) {
+  return (
+    <ReactFlowProvider>
+      <PlanMapInner {...p} />
+    </ReactFlowProvider>
+  );
+}
+
+const reduceMotion = () => typeof window !== "undefined" && window.matchMedia("(prefers-reduced-motion: reduce)").matches;
+
+function PlanMapInner(p: Props) {
+  const rf = useReactFlow<StudioFlowNode, Edge>();
+  const reserve = p.bottomReserve ?? 0;
+  const reserveRef = useRef(reserve);
+  reserveRef.current = reserve;
   const { theme } = useDesign();
   const codingSet = useMemo(() => new Set(p.codingIds), [p.codingIds]);
   const brokenSet = useMemo(() => new Set(p.brokenIds), [p.brokenIds]);
@@ -100,50 +116,69 @@ export default function PlanMap(p: Props) {
     setEdges(layout.edges);
   }, [layout, setNodes, setEdges]);
 
-  // Başlangıç görünümü: harita ekrana okunur boyda (en az %60) sığıyorsa ortalanır; sığmıyorsa %80 yakınlıkta sol üstten başlar.
+  // Haritanın sınırları (düğüm kutularının kapsadığı alan).
+  const bounds = useMemo(() => {
+    let minX = Infinity, minY = Infinity, maxX = -Infinity, maxY = -Infinity;
+    for (const n of layout.nodes) {
+      minX = Math.min(minX, n.position.x);
+      minY = Math.min(minY, n.position.y);
+      maxX = Math.max(maxX, n.position.x + NODE_W);
+      maxY = Math.max(maxY, n.position.y + NODE_H);
+    }
+    return { minX, minY, w: maxX - minX, h: maxY - minY };
+  }, [layout.nodes]);
+
   const wrap = useRef<HTMLDivElement>(null);
-  const initView = useCallback(
-    (rf: ReactFlowInstance<StudioFlowNode, Edge>) => {
+  const PAD = 32;
+  /** Tümünü göster: bütün düğümler görünür kutuya (alttaki yüzen payı düşülmüş) sığar; en çok %100, en az harita sınırı. */
+  const fitAll = useCallback(
+    (animate: boolean) => {
       const box = wrap.current?.getBoundingClientRect();
       if (!box || layout.nodes.length === 0) return;
-      let minX = Infinity, minY = Infinity, maxX = -Infinity, maxY = -Infinity;
-      for (const n of layout.nodes) {
-        minX = Math.min(minX, n.position.x);
-        minY = Math.min(minY, n.position.y);
-        maxX = Math.max(maxX, n.position.x + NODE_W);
-        maxY = Math.max(maxY, n.position.y + NODE_H);
-      }
-      const pad = 32;
+      const h0 = Math.max(160, box.height - reserveRef.current);
+      const zoom = Math.min(1, Math.max(0.15, Math.min((box.width - 2 * PAD) / bounds.w, (h0 - 2 * PAD) / bounds.h)));
+      void rf.setViewport(
+        { zoom, x: (box.width - bounds.w * zoom) / 2 - bounds.minX * zoom, y: (h0 - bounds.h * zoom) / 2 - bounds.minY * zoom },
+        animate && !reduceMotion() ? { duration: 200 } : undefined
+      );
+    },
+    [rf, layout.nodes.length, bounds]
+  );
+
+  // Başlangıç görünümü: harita ekrana okunur boyda (en az %60) sığıyorsa ortalanır; sığmıyorsa %80 yakınlıkta sol üstten başlar.
+  const initView = useCallback(
+    (inst: ReactFlowInstance<StudioFlowNode, Edge>) => {
+      const box = wrap.current?.getBoundingClientRect();
+      if (!box || layout.nodes.length === 0) return;
+      const h0 = Math.max(160, box.height - reserveRef.current);
       const changed = p.focusChanged ? layout.nodes.filter((n) => n.data.status === "added" || n.data.status === "modified") : [];
       if (changed.length > 0) {
-        // Taslakta eklenen ya da değişen ilk düğümü ekranın ortasına getir (harita büyükse görünmeyebilir).
+        // Taslakta eklenen ya da değişen ilk düğümü görünür alanın ortasına getir (harita büyükse görünmeyebilir).
         const first = changed.reduce((a, b) => (b.position.y < a.position.y ? b : a));
         const zoom = 0.8;
-        rf.setViewport({ zoom, x: box.width / 2 - (first.position.x + NODE_W / 2) * zoom, y: box.height / 2 - (first.position.y + NODE_H / 2) * zoom });
+        inst.setViewport({ zoom, x: box.width / 2 - (first.position.x + NODE_W / 2) * zoom, y: h0 / 2 - (first.position.y + NODE_H / 2) * zoom });
         return;
       }
-      const w = maxX - minX;
-      const h = maxY - minY;
-      const fit = Math.min((box.width - 2 * pad) / w, (box.height - 2 * pad) / h);
+      const fit = Math.min((box.width - 2 * PAD) / bounds.w, (h0 - 2 * PAD) / bounds.h);
       if (fit >= 0.6) {
         const zoom = Math.min(fit, 1);
-        rf.setViewport({ zoom, x: (box.width - w * zoom) / 2 - minX * zoom, y: (box.height - h * zoom) / 2 - minY * zoom });
+        inst.setViewport({ zoom, x: (box.width - bounds.w * zoom) / 2 - bounds.minX * zoom, y: (h0 - bounds.h * zoom) / 2 - bounds.minY * zoom });
       } else {
         // Sığmıyor: en az iki sütun (kök + çocukları) görünsün; geniş ekranda %80, telefonda ~%60.
         // Kök kartı sütunun ortasında kalıyor ve ilk bakışta boş görünüyor; bu yüzden kökün çocuklarının sütunu sol üste hizalanır.
-        const zoom = Math.min(0.8, Math.max(0.4, (box.width - 2 * pad) / (2 * NODE_W + 72)));
+        const zoom = Math.min(0.8, Math.max(0.4, (box.width - 2 * PAD) / (2 * NODE_W + 72)));
         const rest = layout.nodes.filter((n) => n.data.snode.parentId);
-        const ax = rest.length > 0 ? Math.min(...rest.map((n) => n.position.x)) : minX;
-        const ay = rest.length > 0 ? Math.min(...rest.map((n) => n.position.y)) : minY;
-        rf.setViewport({ zoom, x: pad - ax * zoom, y: pad - ay * zoom });
+        const ax = rest.length > 0 ? Math.min(...rest.map((n) => n.position.x)) : bounds.minX;
+        const ay = rest.length > 0 ? Math.min(...rest.map((n) => n.position.y)) : bounds.minY;
+        inst.setViewport({ zoom, x: PAD - ax * zoom, y: PAD - ay * zoom });
       }
     },
-    [layout, p.focusChanged]
+    [layout, bounds, p.focusChanged]
   );
 
   const onSelect = p.onSelectNode;
   return (
-    <div ref={wrap} className="h-full w-full" data-testid="plan-map">
+    <div ref={wrap} className="relative h-full w-full" data-testid="plan-map">
       <ReactFlow
         key={p.version.id}
         nodes={nodes}
@@ -174,6 +209,21 @@ export default function PlanMap(p: Props) {
       >
         <Background variant={BackgroundVariant.Dots} gap={22} size={1.4} color={themeById(theme).tokens.edge} />
       </ReactFlow>
+      {/* Gezinme düğmeleri: sağ altta, fikir kutusunun üstünde (kutunun yüksekliği --dock-h, çekmece açıkken sağ kenar --map-right ile kayar). Telefonda yalnız "Tümünü göster". */}
+      <div
+        className="absolute z-10 flex flex-col gap-2"
+        style={{ bottom: "calc(var(--dock-h, 0px) + 16px)", right: "var(--map-right, 16px)" }}
+      >
+        <IconButton aria-label="Yakınlaştır" title="Yakınlaştır" onClick={() => void rf.zoomIn(reduceMotion() ? undefined : { duration: 150 })} className="border border-edge-strong bg-panel text-fg max-[899px]:hidden">
+          <Plus aria-hidden className="h-5 w-5" />
+        </IconButton>
+        <IconButton aria-label="Uzaklaştır" title="Uzaklaştır" onClick={() => void rf.zoomOut(reduceMotion() ? undefined : { duration: 150 })} className="border border-edge-strong bg-panel text-fg max-[899px]:hidden">
+          <Minus aria-hidden className="h-5 w-5" />
+        </IconButton>
+        <IconButton aria-label="Tümünü göster" title="Tümünü göster" onClick={() => fitAll(true)} className="border border-edge-strong bg-panel text-fg">
+          <Maximize2 aria-hidden className="h-5 w-5" />
+        </IconButton>
+      </div>
     </div>
   );
 }

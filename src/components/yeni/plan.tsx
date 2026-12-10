@@ -1,6 +1,6 @@
 "use client";
 
-import { useEffect, useRef, useState, type ReactNode } from "react";
+import { useEffect, useRef, useState, type CSSProperties, type ReactNode } from "react";
 import { ListTree, Network, Sparkles } from "lucide-react";
 import clsx from "clsx";
 import type { StudioApi } from "../use-studio";
@@ -22,6 +22,8 @@ export default function PlanPage({ s, switcher, idea, setIdea }: { s: StudioApi;
   const [removalsOpen, setRemovalsOpen] = useState(false);
   const [clarifyOpen, setClarifyOpen] = useState(true);
   const resumeRef = useRef<HTMLButtonElement>(null);
+  const dockRef = useRef<HTMLDivElement>(null);
+  const [dockH, setDockH] = useState(0);
   const activeClarify = !draft && detail?.clarify?.status === "active" ? detail.clarify : null;
   const node = useDrawerNode(s, selectedNodeId);
   const removalsShown = removalsOpen && !!draft;
@@ -47,6 +49,19 @@ export default function PlanPage({ s, switcher, idea, setIdea }: { s: StudioApi;
   const dockBusy = !!busy && !clarifyShown;
   const dockVisible = dockBusy || showIdea || (!!activeClarify && !clarifyOpen);
   const floating = view === "map" || !mapVersion;
+
+  // Fikir kutusunun (ya da bekleme / soru satırının) yüksekliği: harita sığdırması, alttaki geçiş bandı ve gezinme düğmeleri bu paya göre durur.
+  useEffect(() => {
+    const el = dockRef.current;
+    if (!el || !dockVisible) {
+      setDockH(0);
+      return;
+    }
+    const ro = new ResizeObserver(() => setDockH(Math.round(el.getBoundingClientRect().height)));
+    ro.observe(el);
+    setDockH(Math.round(el.getBoundingClientRect().height));
+    return () => ro.disconnect();
+  }, [dockVisible]);
   const health = detail?.testHealth;
 
   const submitIdea = async () => {
@@ -115,7 +130,9 @@ export default function PlanPage({ s, switcher, idea, setIdea }: { s: StudioApi;
 
       {!floating && hasStrips && <div className="flex flex-col items-center gap-3 px-4 pt-4">{strips}</div>}
 
-      <div className="relative min-h-0 flex-1">
+      <div className={clsx("relative min-h-0 flex-1", drawerOpen && "min-[900px]:[--map-right:436px]")} style={{ "--dock-h": `${dockH}px` } as CSSProperties}>
+        {/* Haritanın alt kenarında, fikir kutusunun arkasında zemin renginden saydama geçiş: arkadan düğüm görünmez. */}
+        {dockVisible && view === "map" && !!mapVersion && <div aria-hidden className="pointer-events-none absolute inset-x-0 bottom-0 z-[5] bg-gradient-to-t from-bg via-bg/90 to-transparent" style={{ height: dockH + 40 }} />}
         {floating && hasStrips && (
           <div className={clsx("pointer-events-none absolute inset-x-0 top-4 z-20 flex flex-col items-center gap-3 px-4", drawerOpen && "min-[900px]:pr-[436px]")}>{strips}</div>
         )}
@@ -129,7 +146,7 @@ export default function PlanPage({ s, switcher, idea, setIdea }: { s: StudioApi;
         )}
 
         {dockVisible && (
-          <div className={clsx("pointer-events-none absolute inset-x-0 bottom-0 z-10 flex justify-center px-4 pb-4 min-[900px]:pb-6", drawerOpen && "min-[900px]:pr-[436px]")}>
+          <div ref={dockRef} className={clsx("pointer-events-none absolute inset-x-0 bottom-0 z-10 flex justify-center px-4 pb-4 min-[900px]:pb-6", drawerOpen && "min-[900px]:pr-[436px]")}>
             <div className="pointer-events-auto w-full max-w-[720px]">
               {dockBusy ? (
                 <div className="anim-fade rounded-[18px] border border-edge-strong bg-panel px-5 py-4 shadow-[var(--shadow-float)]">
@@ -161,6 +178,7 @@ export default function PlanPage({ s, switcher, idea, setIdea }: { s: StudioApi;
             codingIds={s.codingIds}
             brokenIds={health?.brokenNodeIds ?? []}
             focusChanged={previewingDraft}
+            bottomReserve={dockVisible ? (dockH || 140) + 8 : 0}
             onSelectNode={(id) => {
               setRemovalsOpen(false);
               setSelectedNodeId(id);

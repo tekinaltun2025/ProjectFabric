@@ -4,7 +4,7 @@ import { Check } from "lucide-react";
 import clsx from "clsx";
 import { THEMES, type Design, type Theme } from "@/lib/themes";
 import { useDesign } from "../design-provider";
-import { Page, PageHeader } from "./ui";
+import { Page, PageHeader, radioGroupKeyDown } from "./ui";
 
 /** Görünüm (tasarım belgesi 7.1): tasarım seçimi + tema ızgarası. Seçim anında uygulanır ve bu tarayıcıda hatırlanır. */
 export default function AppearancePage() {
@@ -16,7 +16,7 @@ export default function AppearancePage() {
 
       <section aria-labelledby="gv-tasarim" className="mb-10">
         <h2 id="gv-tasarim" className="mb-3 text-xl font-bold leading-7">Tasarım</h2>
-        <div role="radiogroup" aria-labelledby="gv-tasarim" className="grid grid-cols-1 gap-4 min-[600px]:grid-cols-2">
+        <div role="radiogroup" aria-labelledby="gv-tasarim" onKeyDown={radioGroupKeyDown} className="grid grid-cols-1 gap-4 min-[600px]:grid-cols-2">
           <DesignOption id="yeni" current={design} onPick={setDesign} title="Yeni" hint="Ekran yaptığın işe göre bölünür." preview={<NewPreview />} />
           <DesignOption id="klasik" current={design} onPick={setDesign} title="Klasik (eski tasarım)" hint="Önceki ekran, aynen." preview={<ClassicPreview />} />
         </div>
@@ -25,7 +25,7 @@ export default function AppearancePage() {
       <section aria-labelledby="gv-tema" className={clsx(!yeni && "opacity-50")}>
         <h2 id="gv-tema" className="mb-1 text-xl font-bold leading-7">Tema</h2>
         {!yeni && <p className="mb-3 text-base text-muted">Klasik tasarım kendi renklerini kullanır.</p>}
-        <div role="radiogroup" aria-labelledby="gv-tema" className="mt-3 grid grid-cols-2 gap-4 min-[600px]:grid-cols-3">
+        <div role="radiogroup" aria-labelledby="gv-tema" onKeyDown={radioGroupKeyDown} className="mt-3 grid grid-cols-2 gap-4 min-[600px]:grid-cols-3">
           {THEMES.map((t) => (
             <ThemeCard key={t.id} t={t} selected={theme === t.id} disabled={!yeni} onPick={() => setTheme(t.id)} />
           ))}
@@ -42,6 +42,7 @@ function DesignOption({ id, current, onPick, title, hint, preview }: { id: Desig
       type="button"
       role="radio"
       aria-checked={on}
+      tabIndex={on ? 0 : -1}
       onClick={() => onPick(id)}
       className={clsx("flex cursor-pointer flex-col gap-3 rounded-[14px] border bg-panel p-4 text-left transition-colors hover:bg-panel2", on ? "border-accent outline outline-2 -outline-offset-2 outline-accent" : "border-edge")}
     >
@@ -103,6 +104,7 @@ function ThemeCard({ t, selected, disabled, onPick }: { t: Theme; selected: bool
       type="button"
       role="radio"
       aria-checked={selected}
+      tabIndex={selected ? 0 : -1}
       disabled={disabled}
       onClick={onPick}
       className={clsx("flex cursor-pointer flex-col gap-2 rounded-[14px] border bg-panel p-3 text-left transition-colors hover:bg-panel2 disabled:cursor-default", selected ? "border-accent outline outline-2 -outline-offset-2 outline-accent" : "border-edge")}
