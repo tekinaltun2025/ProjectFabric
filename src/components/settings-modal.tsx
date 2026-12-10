@@ -1,76 +1,18 @@
 "use client";
 
-import { useEffect, useState } from "react";
+import { useState } from "react";
 import clsx from "clsx";
 import { CheckCircle2, XCircle, PlugZap } from "lucide-react";
-import type { SettingsDto } from "@/lib/dto";
-import type { Provider, Settings } from "@/lib/types";
+import type { Provider } from "@/lib/types";
 import { PROVIDER_PRESETS } from "@/lib/llm/providers";
-import { clientApi } from "@/lib/client-api";
 import { Button, Field, Input, Modal, Select, Spinner } from "./ui";
 import AgentSettings from "./agent-settings";
+import { useLlmSettings } from "./use-llm-settings";
 
-/** Ayarlar formu (model ve kod ajanı sekmeleri). Klasik pencere ve yeni tasarımın Ayarlar sayfası ortak kullanır; `open` false iken yüklemez. */
+/** Klasik ayar formu (model ve kod ajanı sekmeleri); mantık use-llm-settings.ts ve use-agent-settings.ts kancalarında, yeni tasarım aynı kancaları kullanır. `open` false iken yüklemez. */
 export function SettingsForm({ open }: { open: boolean }) {
-  const [form, setForm] = useState<Settings>({ provider: "gemini", baseUrl: PROVIDER_PRESETS.gemini.baseUrl, apiKey: "", modelName: PROVIDER_PRESETS.gemini.defaultModel, temperature: 0.3 });
-  const [saved, setSaved] = useState<SettingsDto | null>(null);
-  const [loading, setLoading] = useState(false);
-  const [saving, setSaving] = useState(false);
-  const [testing, setTesting] = useState(false);
-  const [testResult, setTestResult] = useState<{ ok: boolean; latencyMs: number; reply?: string; error?: string } | null>(null);
-  const [savedFlash, setSavedFlash] = useState(false);
-  const [error, setError] = useState<string | null>(null);
+  const { form, setForm, saved, loading, saving, testing, testResult, savedFlash, error, setProvider, test, save } = useLlmSettings(open);
   const [tab, setTab] = useState<"llm" | "agent">("llm");
-
-  useEffect(() => {
-    if (!open) return;
-    setLoading(true);
-    setError(null);
-    setTestResult(null);
-    clientApi
-      .getSettings()
-      .then(({ settings }) => {
-        setSaved(settings);
-        setForm({ provider: settings.provider, baseUrl: settings.baseUrl, apiKey: "", modelName: settings.modelName, temperature: settings.temperature });
-      })
-      .catch((err) => setError(err instanceof Error ? err.message : String(err)))
-      .finally(() => setLoading(false));
-  }, [open]);
-
-  const setProvider = (provider: Provider) => {
-    const preset = PROVIDER_PRESETS[provider];
-    setForm((f) => ({ ...f, provider, baseUrl: preset.baseUrl, modelName: preset.defaultModel }));
-    setTestResult(null);
-  };
-
-  const test = async () => {
-    setTesting(true);
-    setTestResult(null);
-    try {
-      const result = await clientApi.testSettings(form);
-      setTestResult(result);
-    } catch (err) {
-      setTestResult({ ok: false, latencyMs: 0, error: err instanceof Error ? err.message : String(err) });
-    } finally {
-      setTesting(false);
-    }
-  };
-
-  const save = async () => {
-    setSaving(true);
-    setError(null);
-    try {
-      const { settings } = await clientApi.saveSettings(form);
-      setSaved(settings);
-      setForm((f) => ({ ...f, apiKey: "" }));
-      setSavedFlash(true);
-      setTimeout(() => setSavedFlash(false), 2500);
-    } catch (err) {
-      setError(err instanceof Error ? err.message : String(err));
-    } finally {
-      setSaving(false);
-    }
-  };
 
   return (
     <>
