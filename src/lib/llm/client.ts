@@ -1,5 +1,6 @@
 import type { Settings } from "../types";
 import { Agent, fetch as undiciFetch } from "undici";
+import { reportStage } from "./stage";
 
 /**
  * Node undici fetch'in varsayılan bodyTimeout/headersTimeout'u 300s'dir.
@@ -30,7 +31,7 @@ export interface ChatMessage {
 }
 
 export class LlmError extends Error {
-  constructor(message: string, public status?: number) {
+  constructor(message: string, public status?: number, public timeout = false) {
     super(message);
     this.name = "LlmError";
   }
@@ -42,11 +43,55 @@ export interface ChatOptions {
   temperature?: number;
 }
 
+/** Geçici sayılan HTTP durumları: bunlarda ve bağlantı hatasında yeniden denenir. */
+const RETRY_STATUSES = new Set([429, 500, 502, 503, 504]);
+const MAX_ATTEMPTS = 3;
+const MAX_WAIT_MS = 60_000;
+
+/** İlk bekleme süresi (ms); her denemede iki katına çıkar. Testlerde LLM_RETRY_BASE_MS ile kısaltılır. */
+const retryBaseMs = () => {
+  const raw = process.env.LLM_RETRY_BASE_MS;
+  const v = raw ? Number(raw) : NaN;
+  return Number.isFinite(v) && v >= 0 ? v : 1000;
+};
+
+/** Retry-After: saniye sayısı ya da HTTP tarihi. Geçersizse null. */
+function retryAfterMs(header: string | null): number | null {
+  if (!header) return null;
+  const secs = Number(header);
+  if (Number.isFinite(secs)) return Math.max(0, secs * 1000);
+  const at = Date.parse(header);
+  return Number.isNaN(at) ? null : Math.max(0, at - Date.now());
+}
+
+class RetryableError extends LlmError {
+  constructor(message: string, status: number | undefined, public waitHintMs: number | null) {
+    super(message, status);
+  }
+}
+
 export async function chatCompletion(
   cfg: Settings,
   messages: ChatMessage[],
   opts: ChatOptions = {}
 ): Promise<string> {
+  for (let attempt = 1; ; attempt++) {
+    try {
+      return await chatOnce(cfg, messages, opts);
+    } catch (err) {
+      if (!(err instanceof RetryableError) || attempt >= MAX_ATTEMPTS) throw toPlainError(err);
+      const wait = Math.min(err.waitHintMs ?? retryBaseMs() * 2 ** (attempt - 1), MAX_WAIT_MS);
+      reportStage(`Geçici sağlayıcı hatası (${err.status ?? "bağlantı"}); ${Math.ceil(wait / 1000)} sn sonra yeniden denenecek (${attempt + 1}/${MAX_ATTEMPTS})`);
+      await new Promise((r) => setTimeout(r, wait));
+      reportStage(`Yeniden deneme ${attempt + 1}/${MAX_ATTEMPTS}: model yanıtı bekleniyor`);
+    }
+  }
+}
+
+/** Yeniden deneme sarmalını dışarıya sızdırma: çağıranlar düz LlmError görür. */
+const toPlainError = (err: unknown) => (err instanceof RetryableError ? new LlmError(err.message, err.status) : err);
+
+async function chatOnce(cfg: Settings, messages: ChatMessage[], opts: ChatOptions): Promise<string> {
   const baseUrl = cfg.baseUrl.replace(/\/+$/, "");
   const url = `${baseUrl}/chat/completions`;
   const controller = new AbortController();
@@ -69,7 +114,9 @@ export async function chatCompletion(
     });
     if (!res.ok) {
       const body = (await res.text().catch(() => "")).slice(0, 600);
-      throw new LlmError(`LLM sağlayıcısı ${res.status} döndürdü: ${body}`, res.status);
+      const message = `LLM sağlayıcısı ${res.status} döndürdü: ${body}`;
+      if (RETRY_STATUSES.has(res.status)) throw new RetryableError(message, res.status, retryAfterMs(res.headers.get("retry-after")));
+      throw new LlmError(message, res.status);
     }
     const data = (await res.json()) as {
       choices?: { message?: { content?: string }; finish_reason?: string }[];
@@ -87,10 +134,13 @@ export async function chatCompletion(
   } catch (err) {
     if (err instanceof LlmError) throw err;
     if (err instanceof Error && err.name === "AbortError") {
-      throw new LlmError("LLM isteği zaman aşımına uğradı (model yavaş veya sunucu yanıt vermiyor).");
+      throw new LlmError("LLM isteği zaman aşımına uğradı (model yavaş veya sunucu yanıt vermiyor).", undefined, true);
     }
-    throw new LlmError(
-      `LLM sunucusuna bağlanılamadı (${url}): ${err instanceof Error ? err.message : String(err)}`
+    // Bağlantı hatası (DNS, reddedilen bağlantı, kopma): geçici sayılır.
+    throw new RetryableError(
+      `LLM sunucusuna bağlanılamadı (${url}): ${err instanceof Error ? err.message : String(err)}`,
+      undefined,
+      null
     );
   } finally {
     clearTimeout(timeout);
