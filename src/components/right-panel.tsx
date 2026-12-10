@@ -54,7 +54,11 @@ interface Props {
   /** Faz 4: kodlama paneli. codingActive: çalıştırma sürüyor (sekmede nokta). */
   codingActive: boolean;
   onCodingNodes: (ids: string[]) => void;
-  onCodeAccepted: (versionNumber: number | null) => void;
+  onCodeAccepted: (versionNumber: number | null, message?: string) => void;
+  /** Test çalıştırması bitti: harita ve dashboard bilgisi tazelenir. */
+  onTestsChanged: () => void;
+  /** T-06: "bozuldu" düğümleri (görsel katman). */
+  brokenIds: string[];
   onOpenSettings: () => void;
 }
 
@@ -165,6 +169,7 @@ export default function RightPanel(p: Props) {
             canEdit={p.canEdit}
             workNodes={p.workNodes}
             baseNodes={p.baseNodes}
+            brokenIds={p.brokenIds}
             onChangeNodes={p.onChangeNodes}
             onSelectNode={p.onSelectNode}
           />
@@ -189,6 +194,7 @@ export default function RightPanel(p: Props) {
               visible={p.tab === "code"}
               onCodingNodes={p.onCodingNodes}
               onAccepted={p.onCodeAccepted}
+              onTestsChanged={p.onTestsChanged}
               onOpenSettings={p.onOpenSettings}
             />
           </div>
@@ -430,9 +436,9 @@ function DraftBox({
 
 /* ---------------- Detay sekmesi ---------------- */
 
-function DetailTab({ detail, currentVersion, prevVersion, selectedNodeId, canEdit, workNodes, baseNodes, onChangeNodes, onSelectNode }: {
+function DetailTab({ detail, currentVersion, prevVersion, selectedNodeId, canEdit, workNodes, baseNodes, brokenIds, onChangeNodes, onSelectNode }: {
   detail: ProjectDetailDto | null; currentVersion: VersionDto | null; prevVersion: VersionDto | null; selectedNodeId: string | null;
-  canEdit: boolean; workNodes: StructureNode[]; baseNodes: StructureNode[]; onChangeNodes: (nodes: StructureNode[]) => void; onSelectNode: (id: string | null) => void;
+  canEdit: boolean; workNodes: StructureNode[]; baseNodes: StructureNode[]; brokenIds: string[]; onChangeNodes: (nodes: StructureNode[]) => void; onSelectNode: (id: string | null) => void;
 }) {
   const node = useMemo(() => {
     if (!selectedNodeId) return null;
@@ -475,6 +481,7 @@ function DetailTab({ detail, currentVersion, prevVersion, selectedNodeId, canEdi
           <div className="mt-2 flex flex-wrap gap-1">
             <Badge>Öncelik: {PRIORITY_LABEL[node.priority]}</Badge>
             <Badge tone={node.status === "verified" ? "verified" : "neutral"}>Durum: {STATUS_LABEL[node.status]}</Badge>
+            {brokenIds.includes(node.id) && <Badge tone="removed">⚠ Bozuldu: testi kalıyor</Badge>}
             <Badge className="font-mono">{node.id}</Badge>
             {node.parentId && <Badge>Ebeveyn: {node.parentId}</Badge>}
           </div>

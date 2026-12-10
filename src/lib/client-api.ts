@@ -15,7 +15,9 @@ import type { DetectResult, PermissionOption, SandboxLevel } from "./agents/type
 import type { ProfileDto } from "./agents/profiles";
 import type { PreflightResult } from "./agents/preflight";
 import type { RunDto } from "./runs/store";
-import type { WorkspaceDto } from "./runs/actions";
+import type { AcceptResult, WorkspaceDto } from "./runs/actions";
+import type { ManualCheckDto } from "./runs/records";
+import type { TestHealthDto, TestRunDto } from "./runs/test-store";
 import type { ChangedFile } from "./runs/git";
 import type { Op } from "./ops";
 import type { ProjectDiff } from "./diff";
@@ -49,7 +51,7 @@ export interface AgentInfoDto {
   customModelNote: string;
   detect: DetectResult;
 }
-export type { AgentConfig, ProfileDto, PreflightResult, RunDto, WorkspaceDto, ChangedFile };
+export type { AgentConfig, ProfileDto, PreflightResult, RunDto, WorkspaceDto, ChangedFile, AcceptResult, ManualCheckDto, TestHealthDto, TestRunDto };
 export interface ProfileBody {
   label: string;
   baseUrl: string;
@@ -74,7 +76,7 @@ export const clientApi = {
   deleteProfile: (id: string) => api<{ deleted: boolean }>(`/api/agents/profiles/${id}`, { method: "DELETE" }),
   testProfile: (b: ProfileBody & { id?: string }) => post<PreflightResult>("/api/agents/profiles/test", b),
   getWorkspace: (pid: string) => api<{ workspace: WorkspaceDto | null }>(`/api/projects/${pid}/workspace`),
-  saveWorkspace: (pid: string, b: { path?: string; agentId?: string | null; modelProfileId?: string | null }) =>
+  saveWorkspace: (pid: string, b: { path?: string; agentId?: string | null; modelProfileId?: string | null; testCommand?: string | null; testResultFile?: string | null }) =>
     api<{ workspace: WorkspaceDto }>(`/api/projects/${pid}/workspace`, { method: "PUT", body: JSON.stringify(b) }),
   listRuns: (pid: string) => api<RunsInfoDto>(`/api/projects/${pid}/runs`),
   startRun: (pid: string) => post<{ run: RunDto }>(`/api/projects/${pid}/runs`),
@@ -82,8 +84,16 @@ export const clientApi = {
   runFiles: (pid: string, rid: string) => api<{ files: ChangedFile[] }>(`/api/projects/${pid}/runs/${rid}/files`),
   runDiff: (pid: string, rid: string, path: string) =>
     api<{ path: string; diff: string; truncated: boolean }>(`/api/projects/${pid}/runs/${rid}/diff?path=${encodeURIComponent(path)}`),
-  acceptRun: (pid: string, rid: string, nodeIds: string[]) =>
-    post<{ run: RunDto; version: VersionDto | null }>(`/api/projects/${pid}/runs/${rid}/accept`, { nodeIds }),
+  acceptRun: (pid: string, rid: string, nodeIds: string[], force = false) =>
+    post<AcceptResult>(`/api/projects/${pid}/runs/${rid}/accept`, { nodeIds, ...(force ? { force: true } : {}) }),
+  // --- Faz 5: test aşaması ---
+  listTests: (pid: string) => api<{ tests: TestRunDto[]; health: TestHealthDto }>(`/api/projects/${pid}/tests`),
+  startTest: (pid: string, runId?: string) => post<{ test: TestRunDto }>(`/api/projects/${pid}/tests`, runId ? { runId } : undefined),
+  stopTest: (pid: string, tid: string) => post<{ test: TestRunDto }>(`/api/projects/${pid}/tests/${tid}/stop`),
+  testStreamUrl: (pid: string, tid: string, offset: number) => `/api/projects/${pid}/tests/${tid}/stream?offset=${offset}`,
+  manualChecks: (pid: string, versionId: string) => api<{ versionId: string; checks: ManualCheckDto[] }>(`/api/projects/${pid}/manual-checks?versionId=${encodeURIComponent(versionId)}`),
+  setManualChecked: (pid: string, cid: string, checked: boolean) =>
+    api<{ check: ManualCheckDto }>(`/api/projects/${pid}/manual-checks/${cid}`, { method: "PATCH", body: JSON.stringify({ checked }) }),
   revertRun: (pid: string, rid: string) => post<{ run: RunDto }>(`/api/projects/${pid}/runs/${rid}/revert`),
   streamUrl: (pid: string, rid: string, offset: number) => `/api/projects/${pid}/runs/${rid}/stream?offset=${offset}`,
 

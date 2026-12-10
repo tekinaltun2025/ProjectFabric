@@ -282,7 +282,7 @@ export default function Studio() {
   const handleCodingNodes = useCallback((ids: string[]) => setCodingIds((prev) => (prev.length === ids.length && prev.every((x, i) => x === ids[i]) ? prev : ids)), []);
 
   /** "Kabul et" sonrası: yeni sürüm yazıldıysa detay ve liste tazelenir, harita yeni sürüme geçer. */
-  const handleCodeAccepted = async (versionNumber: number | null) => {
+  const handleCodeAccepted = async (versionNumber: number | null, message?: string) => {
     if (!projectId) return;
     try {
       const d = await refreshDetail(projectId);
@@ -290,12 +290,23 @@ export default function Studio() {
       if (versionNumber !== null) {
         setVersionNumber(d.project.currentVersionNumber);
         setSelectedNodeId(null);
-        notify("ok", `Kabul edildi: tamamlanan düğümler "yapıldı" oldu → v${versionNumber}.`);
+        notify("ok", `Kabul edildi → v${versionNumber}. ${message ?? 'Tamamlanan düğümler "yapıldı" oldu.'}`);
       } else notify("ok", "Kabul edildi; işaretli düğüm olmadığı için yeni sürüm yazılmadı.");
     } catch (err) {
       notify("err", err instanceof Error ? err.message : String(err));
     }
   };
+
+  /** Test çalıştırması bitti / geri alındı: "testler kalıyor" ve "bozuldu" bilgisi (detay + dashboard) tazelenir. */
+  const handleTestsChanged = useCallback(async () => {
+    if (!projectId) return;
+    try {
+      await refreshDetail(projectId);
+      await refreshProjects(search || undefined);
+    } catch {
+      // bilgi amaçlı; sessizce geç
+    }
+  }, [projectId, refreshDetail, refreshProjects, search]);
 
   const handleExport = (id: string) => {
     // Çerezle kimlik doğrulanan düz GET; tarayıcı dosyayı Content-Disposition ile indirir.
@@ -423,6 +434,19 @@ export default function Studio() {
 
         <div className="flex min-h-0 flex-1">
           <main className="relative min-w-0 flex-1">
+            {detail?.testHealth.failing && (
+              <div className="absolute inset-x-0 top-0 z-10 flex items-center gap-2 border-b border-removed/40 bg-removed/15 px-3 py-1.5 text-xs text-removed backdrop-blur-[2px]" data-testid="tests-failing-banner">
+                <AlertTriangle className="h-3.5 w-3.5 shrink-0" />
+                <span>
+                  Testler kalıyor (son test: {detail.testHealth.lastRun?.statusLabel}).
+                  {detail.testHealth.nodeLevel
+                    ? detail.testHealth.brokenNodeIds.length > 0
+                      ? ` ${detail.testHealth.brokenNodeIds.length} doğrulanmış düğüm bozuldu.`
+                      : " Doğrulanmış bir düğümün testi kalmıyor."
+                    : " Düğüm düzeyi bilgi için Kodla sekmesinde JUnit sonuç dosyasını tanımlayın."}
+                </span>
+              </div>
+            )}
             {!detail ? (
               <Dashboard projects={projects} onOpen={openProject} onNew={() => setNewProjectOpen(true)} />
             ) : !mapVersion ? (
@@ -440,6 +464,7 @@ export default function Studio() {
                 onToggleRemoved={() => setShowRemoved((v) => !v)}
                 selectedNodeId={selectedNodeId}
                 codingIds={codingIds}
+                brokenIds={detail?.testHealth.brokenNodeIds ?? []}
                 onSelectNode={(id) => {
                   setSelectedNodeId(id);
                   setRightTab("detail");
@@ -449,6 +474,7 @@ export default function Studio() {
               <StructureView
                 versions={previewingDraft && draftVersion ? [...versions, draftVersion] : versions}
                 currentVersionNumber={previewingDraft && draftVersion ? draftVersion.versionNumber : versionNumber}
+                brokenIds={detail?.testHealth.brokenNodeIds ?? []}
               />
             )}
 
@@ -495,6 +521,8 @@ export default function Studio() {
             codingActive={codingIds.length > 0}
             onCodingNodes={handleCodingNodes}
             onCodeAccepted={handleCodeAccepted}
+            onTestsChanged={handleTestsChanged}
+            brokenIds={detail?.testHealth.brokenNodeIds ?? []}
             onOpenSettings={() => setSettingsOpen(true)}
           />
         </div>

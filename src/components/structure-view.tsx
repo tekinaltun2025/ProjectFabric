@@ -21,9 +21,11 @@ const TYPE_ICON: Record<NodeType, typeof Boxes> = {
 interface Props {
   versions: VersionDto[];
   currentVersionNumber: number;
+  /** T-06: "bozuldu" gösterilecek düğümler. */
+  brokenIds?: string[];
 }
 
-export default function StructureView({ versions, currentVersionNumber }: Props) {
+export default function StructureView({ versions, currentVersionNumber, brokenIds = [] }: Props) {
   const [mode, setMode] = useState<"tree" | "compare">("tree");
   const [from, setFrom] = useState(0);
   const [to, setTo] = useState(currentVersionNumber);
@@ -93,7 +95,7 @@ export default function StructureView({ versions, currentVersionNumber }: Props)
 
       <div className="min-h-0 flex-1 overflow-y-auto p-4">
         {mode === "tree" ? (
-          <TreeView version={current} />
+          <TreeView version={current} brokenIds={brokenIds} />
         ) : compareDiff && toV ? (
           <CompareView diff={compareDiff} fromStructure={fromV?.structure ?? null} toStructure={toV.structure} />
         ) : null}
@@ -104,7 +106,7 @@ export default function StructureView({ versions, currentVersionNumber }: Props)
 
 /* ---------------- Ağaç görünümü ---------------- */
 
-function TreeView({ version }: { version: VersionDto }) {
+function TreeView({ version, brokenIds }: { version: VersionDto; brokenIds: string[] }) {
   const s = version.structure;
   const children = new Map<string | null, StructureNode[]>();
   for (const n of s.nodes) {
@@ -137,6 +139,7 @@ function TreeView({ version }: { version: VersionDto }) {
             {st === "modified" && <Badge tone="modified">~ Güncellendi</Badge>}
             <span className="ml-auto flex gap-1">
               <Badge>{PRIORITY_LABEL[n.priority]}</Badge>
+              {brokenIds.includes(n.id) && <Badge tone="removed">⚠ Bozuldu</Badge>}
               <Badge tone={n.status === "verified" ? "verified" : "neutral"}>{STATUS_LABEL[n.status]}</Badge>
               <Badge className="font-mono">{n.id}</Badge>
             </span>

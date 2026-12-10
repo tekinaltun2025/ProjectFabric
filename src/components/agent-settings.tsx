@@ -156,6 +156,17 @@ export default function AgentSettings() {
             <Input type="number" min={1} max={1024} value={form.maxLogMb} onChange={(e) => set("maxLogMb", Math.max(1, Math.round(Number(e.target.value))))} />
           </Field>
         </div>
+        <div className="grid grid-cols-3 gap-3">
+          <Field label="Düzeltme turu" hint="Testler kalınca ustaya verilecek en çok tur. 0 = kapalı.">
+            <Input type="number" min={0} max={10} value={form.fixRounds} onChange={(e) => set("fixRounds", Math.min(10, Math.max(0, Math.round(Number(e.target.value)))))} data-testid="fix-rounds" />
+          </Field>
+          <Field label="Çıktı satırı" hint="Düzeltme görevine eklenen test çıktısının son satır sayısı.">
+            <Input type="number" min={5} max={2000} value={form.fixTailLines} onChange={(e) => set("fixTailLines", Math.min(2000, Math.max(5, Math.round(Number(e.target.value)))))} />
+          </Field>
+          <Field label="Test süre sınırı (dk)">
+            <Input type="number" min={1} max={1440} value={Math.round(form.testTimeoutSeconds / 60)} onChange={(e) => set("testTimeoutSeconds", Math.max(60, Math.round(Number(e.target.value) * 60)))} />
+          </Field>
+        </div>
         <div className="space-y-1.5">
           <label className="flex cursor-pointer items-center gap-2 text-xs">
             <input type="checkbox" className="accent-indigo-500" checked={form.memoryLimitEnabled} onChange={(e) => set("memoryLimitEnabled", e.target.checked)} /> Ajana bellek sınırı koy (systemd-run)

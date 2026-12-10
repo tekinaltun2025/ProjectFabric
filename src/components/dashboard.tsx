@@ -110,6 +110,7 @@ export default function Dashboard({ projects, onOpen, onNew }: Props) {
                 </div>
               )}
 
+              {p.testsFailing && <p className="mt-2 rounded border border-removed/40 bg-removed/10 px-2 py-1 text-[11px] text-removed" data-testid="dash-tests-failing">⚠ Testler kalıyor</p>}
               <p className="mt-3 text-[10px] text-muted">Güncelleme: {formatDate(p.updatedAt)}</p>
             </button>
           ))}
