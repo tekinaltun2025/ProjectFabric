@@ -1,12 +1,13 @@
 "use client";
 
-import { useEffect, useMemo, useState, type ReactNode } from "react";
+import { useEffect, useMemo, useRef, useState, type ReactNode } from "react";
 import { Check, FileDiff, FlaskConical, Play, RotateCw, Square, Undo2 } from "lucide-react";
 import clsx from "clsx";
 import type { StudioApi } from "../use-studio";
 import { formatDate, type ManualCheckDto, type RunDto, type TestRunDto } from "@/lib/client-api";
+import { agentTitle, notReady } from "./format";
 import { MAX_LINES, STATUS_TONE, TEST_TONE, elapsedText, isLocalUrl, useCodePanel, type CodePanelApi, type OutLine } from "../use-code-panel";
-import { Badge, BusyLine, Button, Checkbox, ChoiceList, Disclosure, Field, Fold, Input, Notice, Page, PageHeader, Select, Spinner } from "./ui";
+import { Badge, BusyLine, Button, Checkbox, ChoiceList, Disclosure, Field, Fold, Input, Modal, Notice, Page, PageHeader, Select, Spinner } from "./ui";
 
 type StepId = 1 | 2 | 3 | 4;
 const WORDS = { verified: "Doğrulandı", done: "Yapıldı" };
@@ -166,7 +167,7 @@ function AgentStep({ c, n, open, onToggle, onOpenSettings }: { c: CodePanelApi; 
   ) : (
     <>
       {agent ? agent.label : "Usta seçilmedi"}
-      {agent && (agent.detect.installed ? " · kurulu" : <> · <span className="font-medium text-removed">kurulu değil</span></>)}
+      {agent && (agent.detect.installed ? " · kurulu" : <> · <span className="font-medium text-removed">{notReady(agent.id)}</span></>)}
       {sandboxWord && <> · {sandboxWord}</>}
       {profile && ` · ${profile.label}`}
       {hasTests && " · test komutu var"}
@@ -184,7 +185,7 @@ function AgentStep({ c, n, open, onToggle, onOpenSettings }: { c: CodePanelApi; 
             onChange={(v) => void saveChoice({ agentId: v || null, ...(ws.modelProfileId ? { modelProfileId: null } : {}) })}
             options={[
               { value: "", title: `Genel ayardaki usta (${agentLabel(agents.config.defaultAgentId)})` },
-              ...agents.list.map((a) => ({ value: a.id, title: a.label + (a.detect.installed ? "" : " (kurulu değil)"), disabled: !a.detect.installed })),
+              ...agents.list.map((a) => ({ value: a.id, title: agentTitle(a), disabled: !a.detect.installed })),
             ]}
           />
           {agent && <AgentInfo c={c} />}
@@ -229,7 +230,7 @@ function AgentInfo({ c }: { c: CodePanelApi }) {
     <div className="space-y-3">
       <p className="flex flex-wrap items-center gap-2 text-base">
         <b>{agent.label}</b>
-        {agent.detect.installed ? <Badge tone="added">Kurulu</Badge> : <Badge tone="removed">Kurulu değil</Badge>}
+        {agent.detect.installed ? <Badge tone="added">Kurulu</Badge> : <Badge tone="removed">{agent.id === "custom" ? "Ayarlanmadı" : "Kurulu değil"}</Badge>}
         {agent.detect.version && <span className="text-sm text-muted">{agent.detect.version}</span>}
       </p>
       {!agent.detect.installed && agent.detect.hint && <p className="text-base text-muted">{agent.detect.hint}</p>}
@@ -293,6 +294,9 @@ function RunStep({ c, n, open, onToggle }: { c: CodePanelApi; n: StepId; open: b
 
 function ReadyRun({ c }: { c: CodePanelApi }) {
   const { ws, agents, agent, runsInfo, testsInfo, hasTests, lastTest, notice, startError, actError, starting, acting, profile, start, runTests, isOpen, toggle, nodeTitle } = c;
+  const [confirmOpen, setConfirmOpen] = useState(false);
+  const startRef = useRef<HTMLButtonElement>(null);
+  const cancelRef = useRef<HTMLButtonElement>(null);
   if (!ws) return null;
   const plan = ws.plan;
   let blocked: string | null = null;
@@ -333,7 +337,7 @@ function ReadyRun({ c }: { c: CodePanelApi }) {
       {startError && <Notice tone="removed" role="alert">{startError}</Notice>}
       {actError && <Notice tone="removed" role="alert">{actError}</Notice>}
       <div className="flex flex-wrap items-center gap-3">
-        <Button variant="primary" onClick={start} busy={starting !== null} disabled={!!blocked} data-testid="start-btn">
+        <Button ref={startRef} variant="primary" onClick={() => setConfirmOpen(true)} busy={starting !== null} disabled={!!blocked} data-testid="start-btn">
           <Play aria-hidden className="h-4 w-4" /> Kodla
         </Button>
         {hasTests && (
@@ -343,6 +347,19 @@ function ReadyRun({ c }: { c: CodePanelApi }) {
         )}
       </div>
       {blocked && <p className="text-base text-muted">{blocked}</p>}
+      <Modal
+        open={confirmOpen}
+        onOpenChange={setConfirmOpen}
+        title="Kodlama başlasın mı?"
+        description={`${agent?.label ?? "Usta"}, ${ws.path.split("/").filter(Boolean).slice(-2).join("/")} klasöründe ${plan.added + plan.modified + plan.removed} iş için çalışacak. Bu, ustanın kendi hesabını ya da modelini kullanır.`}
+        onOpenAutoFocus={(e) => { e.preventDefault(); cancelRef.current?.focus(); }}
+        onCloseAutoFocus={(e) => { e.preventDefault(); startRef.current?.focus(); }}
+      >
+        <div className="flex items-center justify-end gap-2">
+          <Button ref={cancelRef} variant="text" onClick={() => setConfirmOpen(false)} data-testid="start-cancel">Vazgeç</Button>
+          <Button variant="primary" onClick={() => { setConfirmOpen(false); void start(); }} data-testid="start-confirm">Başlat</Button>
+        </div>
+      </Modal>
       {starting !== null && <BusyLine message={profile ? "Model bağlantısı denetleniyor, ardından usta başlatılıyor…" : "Usta başlatılıyor…"} startedAt={starting} />}
       {hasTests && health?.lastRun && (
         <Disclosure title="Son test çalıştırması" open={isOpen("test", false)} onToggle={() => toggle("test", false)} summary={<TestBadge t={lastTest} />} testId="sec-test">

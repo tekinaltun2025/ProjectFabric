@@ -166,12 +166,14 @@ export function Empty({ title, hint, action, icon }: { title: string; hint?: str
 }
 
 /** Radix tabanlı pencere: odak tuzağı, Escape ve odağın geri dönmesi Radix'ten. */
-export function Modal({ open, onOpenChange, title, description, children }: { open: boolean; onOpenChange: (v: boolean) => void; title: string; description?: string; children: ReactNode }) {
+export function Modal({ open, onOpenChange, title, description, children, onOpenAutoFocus, onCloseAutoFocus }: { open: boolean; onOpenChange: (v: boolean) => void; title: string; description?: string; children: ReactNode; onOpenAutoFocus?: (e: Event) => void; onCloseAutoFocus?: (e: Event) => void }) {
   return (
     <Dialog.Root open={open} onOpenChange={onOpenChange}>
       <Dialog.Portal>
         <Dialog.Overlay className="anim-fade fixed inset-0 z-40 bg-black/40" />
         <Dialog.Content
+          onOpenAutoFocus={onOpenAutoFocus}
+          onCloseAutoFocus={onCloseAutoFocus}
           className="anim-rise fixed left-1/2 top-1/2 z-50 max-h-[88dvh] w-[min(92vw,480px)] -translate-x-1/2 -translate-y-1/2 overflow-y-auto rounded-[14px] border border-edge bg-panel p-6 text-fg shadow-[var(--shadow-float)]"
         >
           <div className="mb-4 flex items-start justify-between gap-3">

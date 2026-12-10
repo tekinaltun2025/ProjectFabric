@@ -33,3 +33,25 @@ export const FORMAT_TEXT = {
   all: "Hepsi",
   delta: "İki sürüm arası fark",
 } as const;
+
+/** Usta durum sözleri: özel komut kurulmaz, yazılır; bu yüzden "kurulu değil" yerine "ayarlanmadı" denir (yalnız gösterim, sunucu metni değişmez). */
+export const notReady = (id: string) => (id === "custom" ? "ayarlanmadı" : "kurulu değil");
+export const agentTitle = (a: { id: string; label: string; detect: { installed: boolean } }) => a.label + (a.detect.installed ? "" : ` (${notReady(a.id)})`);
+
+/** Telefonda (768 px altı) Plan varsayılanı "Liste": harita yazıları orada okunmuyor. Kullanıcı seçerse o seçim bu tarayıcıda hatırlanır. */
+export const NARROW_PLAN_VIEW_KEY = "pes-plan-gorunum-dar";
+export const isNarrowPlan = () => typeof window !== "undefined" && window.innerWidth < 768;
+export function readNarrowPlanView(): "map" | "tree" {
+  try {
+    return localStorage.getItem(NARROW_PLAN_VIEW_KEY) === "map" ? "map" : "tree";
+  } catch {
+    return "tree";
+  }
+}
+export function saveNarrowPlanView(v: "map" | "tree") {
+  try {
+    if (isNarrowPlan()) localStorage.setItem(NARROW_PLAN_VIEW_KEY, v);
+  } catch {
+    // depolama engelli: seçim yalnız bu oturumda geçerli
+  }
+}

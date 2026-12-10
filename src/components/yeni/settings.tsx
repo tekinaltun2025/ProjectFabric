@@ -7,6 +7,7 @@ import type { Provider } from "@/lib/types";
 import { PROVIDER_PRESETS } from "@/lib/llm/providers";
 import { Badge, Button, Checkbox, ChoiceList, Field, Fold, Input, Notice, Page, PageHeader, Select, Spinner, Textarea } from "./ui";
 import { useLlmSettings } from "../use-llm-settings";
+import { agentTitle } from "./format";
 import { PROFILE_TEMPLATES, useAgentSettings, useProfiles } from "../use-agent-settings";
 
 type Part = "model" | "agent" | "profiles";
@@ -153,7 +154,7 @@ function AgentPart() {
           onChange={(v) => set("defaultAgentId", v)}
           options={agents.map((a) => ({
             value: a.id,
-            title: a.label + (a.detect.installed ? "" : " (kurulu değil)"),
+            title: agentTitle(a),
             hint: a.description,
             disabled: !a.detect.installed && a.id !== saved.defaultAgentId && !(a.id === "custom" ? form.customCommand : form.commandPaths[a.id]),
           }))}
@@ -168,7 +169,7 @@ function AgentPart() {
               <Fold title={a.label}>
                 <div className="space-y-4 pb-2 pl-6">
                   <p className="flex flex-wrap items-center gap-2 text-base">
-                    {a.detect.installed ? <Badge tone="added">Kurulu</Badge> : <Badge tone="removed">Kurulu değil</Badge>}
+                    {a.detect.installed ? <Badge tone="added">Kurulu</Badge> : <Badge tone="removed">{a.id === "custom" ? "Ayarlanmadı" : "Kurulu değil"}</Badge>}
                     {a.detect.version && <span className="text-sm text-muted">{a.detect.version}</span>}
                     {a.sandbox === "yok" ? <Badge tone="removed">Klasörle sınırlı değil</Badge> : a.sandbox === "kismi" ? <Badge tone="modified">Kısmen sınırlı</Badge> : <Badge>Klasörle sınırlı</Badge>}
                     {a.supportsCustomModel && <Badge tone="accent">Kendi modelini kullanabilir</Badge>}
