@@ -61,5 +61,27 @@ export async function readJson<T>(req: Request): Promise<T> {
   }
 }
 
+/**
+ * Gövdeyi akış olarak okur; `maxBytes` aşılınca okumayı bırakıp 413 verir (Content-Length yok ya da yanlış olsa da).
+ */
+export async function readTextLimited(req: Request, maxBytes: number, message: string): Promise<string> {
+  if (Number(req.headers.get("content-length") ?? 0) > maxBytes) throw new ApiError(message, 413);
+  if (!req.body) return "";
+  const reader = req.body.getReader();
+  const chunks: Uint8Array[] = [];
+  let total = 0;
+  for (;;) {
+    const { value, done } = await reader.read();
+    if (done) break;
+    total += value.byteLength;
+    if (total > maxBytes) {
+      await reader.cancel().catch(() => undefined);
+      throw new ApiError(message, 413);
+    }
+    chunks.push(value);
+  }
+  return Buffer.concat(chunks).toString("utf8");
+}
+
 export const now = () => Date.now();
 export const newId = () => crypto.randomUUID();

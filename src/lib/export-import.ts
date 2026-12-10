@@ -170,11 +170,12 @@ export function parseExport(text: string): ProjectExport {
  */
 export function importProject(db: Db, data: ProjectExport, userId: string): { id: string; title: string; versions: number } {
   const projectId = newId();
+  const title = `${data.project.title.trim()} (içe aktarıldı)`;
   const vmap = new Map(data.versions.map((v) => [v.id, newId()]));
   const maxNo = data.versions.reduce((m, v) => Math.max(m, v.versionNumber), 0);
   db.transaction((tx) => {
     tx.insert(schema.projects)
-      .values({ id: projectId, userId, title: data.project.title.trim(), description: data.project.description, createdAt: data.project.createdAt, updatedAt: data.project.updatedAt, currentVersionNumber: maxNo })
+      .values({ id: projectId, userId, title, description: data.project.description, createdAt: data.project.createdAt, updatedAt: data.project.updatedAt, currentVersionNumber: maxNo })
       .run();
     for (const v of data.versions) {
       tx.insert(schema.projectVersions)
@@ -195,5 +196,5 @@ export function importProject(db: Db, data: ProjectExport, userId: string): { id
         .run();
     }
   });
-  return { id: projectId, title: data.project.title.trim(), versions: data.versions.length };
+  return { id: projectId, title, versions: data.versions.length };
 }

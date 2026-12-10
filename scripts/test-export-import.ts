@@ -38,6 +38,8 @@ const before = rows<{ n: number }>(srcPath, "SELECT COUNT(*) n FROM projects")[0
 const parsed = parseExport(text);
 const res = importProject(dst, parsed, "baska-kullanici");
 assert.equal(res.versions, 26);
+assert.equal(res.title, `${mini.title} (içe aktarıldı)`, "içe aktarılan proje başlığı işaretlenir");
+assert.equal(rows<{ title: string }>(dstPath, "SELECT title FROM projects WHERE id=?", res.id)[0].title, res.title);
 
 const srcV = rows<{ version_number: number; structure_json: string; diff_json: string; user_input: string; change_summary: string; created_at: number }>(srcPath, "SELECT version_number, structure_json, diff_json, user_input, change_summary, created_at FROM project_versions WHERE project_id=? ORDER BY version_number", mini.id);
 const dstV = rows<typeof srcV[number]>(dstPath, "SELECT version_number, structure_json, diff_json, user_input, change_summary, created_at FROM project_versions WHERE project_id=? ORDER BY version_number", res.id);

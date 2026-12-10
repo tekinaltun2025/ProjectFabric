@@ -7,6 +7,7 @@ import assert from "node:assert/strict";
 import { spawn, spawnSync, type ChildProcess } from "node:child_process";
 import crypto from "node:crypto";
 import fs from "node:fs";
+import http from "node:http";
 import os from "node:os";
 import path from "node:path";
 import Database from "better-sqlite3";
@@ -335,12 +336,33 @@ async function main() {
   assert.equal(r.status, 201);
   const imp = ((await r.json()) as { project: { id: string; versions: number } }).project;
   assert.equal(imp.versions, nb);
+  assert.match((imp as unknown as { title: string }).title, / \(içe aktarıldı\)$/, "içe aktarılan proje başlığı işaretlenir");
   assert.notEqual(imp.id, pid);
   assert.equal(await vcount(imp.id), nb);
   const copyList = ((await (await fetch(`${BASE}/api/projects`, { headers: { cookie } })).json()) as { projects: { id: string }[] }).projects;
   assert.ok(copyList.some((p) => p.id === imp.id) && copyList.some((p) => p.id === pid));
   r = await fetch(`${BASE}/api/projects/import`, { method: "POST", headers: { "Content-Type": "application/json", cookie }, body: "{\"bozuk\":1}" });
   assert.equal(r.status, 400);
+  // boyut sınırı gövde okunurken uygulanır: Content-Length YOK (chunked), 20 MB aşılınca 413
+  {
+    const status = await new Promise<number>((resolve, reject) => {
+      const req = http.request({ host: "127.0.0.1", port: 3100, path: "/api/projects/import", method: "POST", headers: { "Content-Type": "application/json", "Transfer-Encoding": "chunked", cookie } });
+      req.on("response", (res) => { res.resume(); resolve(res.statusCode ?? 0); });
+      req.on("error", (e) => reject(e));
+      const chunk = Buffer.alloc(1024 * 1024, 0x20);
+      let sent = 0;
+      const pump = () => {
+        while (sent < 25) {
+          sent++;
+          if (!req.write(chunk)) return void req.once("drain", pump);
+        }
+        req.end();
+      };
+      pump();
+      setTimeout(() => reject(new Error("zaman aşımı")), 20000).unref();
+    });
+    assert.equal(status, 413, "Content-Length vermeden sınırı aşan gövde 413 olmalı");
+  }
   console.log(`PASS G-05 (HTTP): dışa aktar -> içe aktar: ${nb} sürümlü kopya listede; bozuk dosya 400`);
   llm.setScenario("valid", 0);
 
