@@ -1,5 +1,5 @@
 import { z } from "zod";
-import { ok, fail, handlerError, readJson } from "@/lib/api-utils";
+import { ok, fail, handlerError, readJson, guardWrite } from "@/lib/api-utils";
 import { listProjects, createProject } from "@/lib/projects";
 import { getCurrentUserId } from "@/lib/auth-user";
 
@@ -23,6 +23,7 @@ const createSchema = z.object({
 
 export async function POST(req: Request) {
   try {
+    guardWrite(req);
     const userId = await getCurrentUserId();
     const body = createSchema.parse(await readJson(req));
     return ok({ project: createProject(body.title, body.description, userId) }, 201);

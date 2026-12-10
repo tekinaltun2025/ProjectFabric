@@ -3,6 +3,7 @@ import { getDb, schema } from "./db";
 import { settingsSchema, type Settings } from "./types";
 import { PROVIDER_PRESETS, DEFAULT_PROVIDER } from "./llm/providers";
 import { GUEST_USER_ID } from "./users";
+import { ApiError } from "./api-utils";
 
 /**
  * Ayarlar servisi. API anahtarı yalnızca sunucu tarafında saklanır;
@@ -33,12 +34,25 @@ export function getSettings(userId: string = GUEST_USER_ID): Settings {
   });
 }
 
+const trimUrl = (u: string) => u.trim().replace(/\/+$/, "");
+const KEY_REENTER = "Adres değişti, API anahtarını yeniden girin.";
+
+/**
+ * Kayıtlı anahtar yalnız kayıtlı adrese gider. Adres değiştiyse ve gövdede anahtar
+ * yoksa kayıtlı anahtar kullanılmaz (yabancı adrese sızmasın).
+ */
+export function mergeStoredKey(stored: { baseUrl: string; apiKey: string }, incoming: Settings): string {
+  if (incoming.apiKey !== "") return incoming.apiKey;
+  if (trimUrl(incoming.baseUrl) !== trimUrl(stored.baseUrl)) throw new ApiError(KEY_REENTER, 400);
+  return stored.apiKey;
+}
+
 export function saveSettings(userId: string, input: Settings): Settings {
   const parsed = settingsSchema.parse(input);
   const db = getDb();
   const existing = db.select().from(schema.appSettings).where(eq(schema.appSettings.id, userId)).get();
-  // apiKey boş gönderilirse mevcut anahtar korunur (istemci gerçek anahtarı bilmez).
-  const apiKey = parsed.apiKey === "" && existing ? existing.apiKey : parsed.apiKey;
+  // apiKey boş gönderilirse mevcut anahtar korunur (istemci gerçek anahtarı bilmez); adres değiştiyse korunmaz.
+  const apiKey = existing ? mergeStoredKey(existing, parsed) : parsed.apiKey;
   const values = { ...parsed, apiKey };
   if (existing) {
     db.update(schema.appSettings).set(values).where(eq(schema.appSettings.id, userId)).run();

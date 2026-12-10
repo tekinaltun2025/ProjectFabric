@@ -1,5 +1,5 @@
 import { z } from "zod";
-import { ok, fail, handlerError, readJson } from "@/lib/api-utils";
+import { ok, fail, handlerError, readJson, guardWrite } from "@/lib/api-utils";
 import { iterateProject } from "@/lib/projects";
 import { getCurrentUserId } from "@/lib/auth-user";
 
@@ -13,6 +13,7 @@ const bodySchema = z.object({ userInput: z.string().min(1, "Ekleme metni boş ol
 
 export async function POST(req: Request, ctx: Ctx) {
   try {
+    guardWrite(req);
     const { id } = await ctx.params;
     const userId = await getCurrentUserId();
     const body = bodySchema.parse(await readJson(req));

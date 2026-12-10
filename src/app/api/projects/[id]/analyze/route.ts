@@ -1,4 +1,4 @@
-import { ok, handlerError } from "@/lib/api-utils";
+import { ok, handlerError, guardWrite } from "@/lib/api-utils";
 import { analyzeProject } from "@/lib/projects";
 import { getCurrentUserId } from "@/lib/auth-user";
 
@@ -8,8 +8,9 @@ export const maxDuration = 600;
 
 type Ctx = { params: Promise<{ id: string }> };
 
-export async function POST(_req: Request, ctx: Ctx) {
+export async function POST(req: Request, ctx: Ctx) {
   try {
+    guardWrite(req);
     const { id } = await ctx.params;
     const userId = await getCurrentUserId();
     return ok({ analysis: await analyzeProject(id, userId) }, 201);

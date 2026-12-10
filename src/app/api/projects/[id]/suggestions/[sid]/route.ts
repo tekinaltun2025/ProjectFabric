@@ -1,5 +1,5 @@
 import { z } from "zod";
-import { ok, fail, handlerError, readJson } from "@/lib/api-utils";
+import { ok, fail, handlerError, readJson, guardWrite } from "@/lib/api-utils";
 import { applySuggestion, setSuggestionStatus } from "@/lib/projects";
 import { getCurrentUserId } from "@/lib/auth-user";
 
@@ -10,8 +10,9 @@ export const maxDuration = 600;
 type Ctx = { params: Promise<{ id: string; sid: string }> };
 
 /** POST = "Projeye Ekle": öneriyi yeni ekleme olarak işleyip versiyonu ilerletir. */
-export async function POST(_req: Request, ctx: Ctx) {
+export async function POST(req: Request, ctx: Ctx) {
   try {
+    guardWrite(req);
     const { id, sid } = await ctx.params;
     const userId = await getCurrentUserId();
     const version = await applySuggestion(id, sid, userId);
@@ -26,6 +27,7 @@ const patchSchema = z.object({ status: z.enum(["dismissed", "pending"]) });
 /** PATCH = öneriyi reddet / geri al. */
 export async function PATCH(req: Request, ctx: Ctx) {
   try {
+    guardWrite(req);
     const { id, sid } = await ctx.params;
     const userId = await getCurrentUserId();
     const body = patchSchema.parse(await readJson(req));

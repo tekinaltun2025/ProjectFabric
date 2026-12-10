@@ -1,5 +1,5 @@
 import { z } from "zod";
-import { ok, fail, handlerError, readJson } from "@/lib/api-utils";
+import { ok, fail, handlerError, readJson, guardWrite } from "@/lib/api-utils";
 import { getProjectDetail, renameProject, deleteProject } from "@/lib/projects";
 import { getCurrentUserId } from "@/lib/auth-user";
 
@@ -25,6 +25,7 @@ const patchSchema = z.object({
 
 export async function PATCH(req: Request, ctx: Ctx) {
   try {
+    guardWrite(req);
     const { id } = await ctx.params;
     const userId = await getCurrentUserId();
     const body = patchSchema.parse(await readJson(req));
@@ -36,8 +37,9 @@ export async function PATCH(req: Request, ctx: Ctx) {
   }
 }
 
-export async function DELETE(_req: Request, ctx: Ctx) {
+export async function DELETE(req: Request, ctx: Ctx) {
   try {
+    guardWrite(req);
     const { id } = await ctx.params;
     const userId = await getCurrentUserId();
     deleteProject(id, userId);

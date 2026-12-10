@@ -1,5 +1,5 @@
 import { z } from "zod";
-import { ok, handlerError, readJson } from "@/lib/api-utils";
+import { ok, handlerError, readJson, guardWrite } from "@/lib/api-utils";
 import { applySuggestions } from "@/lib/projects";
 import { getCurrentUserId } from "@/lib/auth-user";
 
@@ -14,6 +14,7 @@ type Ctx = { params: Promise<{ id: string }> };
 /** POST = "Toplu Önerileri Uygula": seçilen önerileri TEK iterasyonda tek yeni versiyona işler. */
 export async function POST(req: Request, ctx: Ctx) {
   try {
+    guardWrite(req);
     const { id } = await ctx.params;
     const userId = await getCurrentUserId();
     const body = batchSchema.parse(await readJson(req));

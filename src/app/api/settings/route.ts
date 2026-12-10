@@ -1,4 +1,4 @@
-import { ok, fail, handlerError, readJson } from "@/lib/api-utils";
+import { ok, fail, handlerError, readJson, guardWrite } from "@/lib/api-utils";
 import { getSettings, saveSettings, publicSettings } from "@/lib/settings";
 import { getCurrentUserId } from "@/lib/auth-user";
 import { settingsSchema } from "@/lib/types";
@@ -19,6 +19,7 @@ export async function GET() {
 
 export async function PUT(req: Request) {
   try {
+    guardWrite(req);
     const userId = await getCurrentUserId();
     const body = settingsSchema.parse(await readJson(req));
     const saved = saveSettings(userId, body);
