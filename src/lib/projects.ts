@@ -3,23 +3,29 @@ import { getDb, schema, type Db } from "./db";
 import { computeProjectDiff } from "./diff";
 import {
   emptyStructure,
+  normalizeStructure,
   analysisReportSchema,
   suggestionListSchema,
   type Structure,
   type PromptFormat,
+  type OverviewPatch,
 } from "./types";
 import { getSettings } from "./settings";
 import { GUEST_USER_ID } from "./users";
 import { chatCompletion, LlmError } from "./llm/client";
 import { chatJson } from "./llm/json";
 import { reportStage, runWithStageReporter } from "./llm/stage";
-import { patchResultSchema, validatePatch, resolveStructure, removalsOf, removalKey, type StoredPatch } from "./ops";
+import { patchResultSchema, validatePatch, resolveStructure, removalsOf, removalKey, applyOps, OpsError, type Op, type StoredPatch } from "./ops";
+import { editSummary } from "./edit-ops";
+import { buildDeltaInput } from "./delta";
 import {
   buildIterateMessages,
   buildAnalyzeMessages,
   buildSuggestMessages,
   buildPromptMessages,
+  buildDeltaMessages,
 } from "./llm/prompts";
+import type { ChatMessage } from "./llm/client";
 import { ApiError, newId, now } from "./api-utils";
 import { getActiveClarify } from "./clarify-store";
 import { getDraft, getDraftRow, draftRowToDto } from "./draft-store";
@@ -84,7 +90,7 @@ function requireModel(userId: string = GUEST_USER_ID) {
   return cfg;
 }
 
-function projectDto(p: typeof schema.projects.$inferSelect, latestScore: number | null = null): ProjectDto {
+function projectDto(p: typeof schema.projects.$inferSelect, latestScore: number | null = null, scoreTrend: ProjectDto["scoreTrend"] = []): ProjectDto {
   return {
     id: p.id,
     title: p.title,
@@ -93,6 +99,7 @@ function projectDto(p: typeof schema.projects.$inferSelect, latestScore: number 
     updatedAt: iso(p.updatedAt),
     currentVersionNumber: p.currentVersionNumber,
     latestScore,
+    scoreTrend,
   };
 }
 
@@ -127,7 +134,20 @@ export function listProjects(q?: string, userId: string = GUEST_USER_ID): Projec
     .all();
   const latestScore = new Map<string, number>();
   for (const a of analyses) if (!latestScore.has(a.projectId)) latestScore.set(a.projectId, a.readinessScore);
-  return filtered.map((p) => projectDto(p, latestScore.get(p.id) ?? null));
+  // U-03: sürüm başına skor (aynı sürümde birden çok analiz varsa en günceli).
+  const trendRows = db
+    .select({ projectId: schema.aiAnalyses.projectId, version: schema.projectVersions.versionNumber, score: schema.aiAnalyses.readinessScore })
+    .from(schema.aiAnalyses)
+    .innerJoin(schema.projectVersions, eq(schema.aiAnalyses.versionId, schema.projectVersions.id))
+    .orderBy(schema.aiAnalyses.createdAt)
+    .all();
+  const trend = new Map<string, Map<number, number>>();
+  for (const r of trendRows) {
+    if (!trend.has(r.projectId)) trend.set(r.projectId, new Map());
+    trend.get(r.projectId)!.set(r.version, r.score);
+  }
+  const trendOf = (id: string) => [...(trend.get(id) ?? [])].map(([version, score]) => ({ version, score })).sort((a, b) => a.version - b.version);
+  return filtered.map((p) => projectDto(p, latestScore.get(p.id) ?? null, trendOf(p.id)));
 }
 
 export function createProject(title: string, description: string, userId: string = GUEST_USER_ID): ProjectDto {
@@ -242,6 +262,7 @@ export function getProjectDetail(id: string, userId: string = GUEST_USER_ID): Pr
       projectId: g.projectId,
       versionId: g.versionId,
       versionNumber: versionNumberById.get(g.versionId) ?? 0,
+      fromVersionNumber: g.fromVersionId ? versionNumberById.get(g.fromVersionId) ?? null : null,
       format: g.format as PromptFormat,
       contentMarkdown: g.contentMarkdown,
       createdAt: iso(g.createdAt),
@@ -420,6 +441,37 @@ export function revertToVersion(projectId: string, versionNumber: number, userId
   });
 }
 
+/**
+ * U-01 elle düzenleme: kullanıcının yaması (applyOps) LLM'siz, taslaksız tek yeni sürüm olur.
+ * Kullanıcının kendi silmesi doğrudan uygulanır (silme koruması yalnız model içindir).
+ */
+export function editProject(projectId: string, ops: Op[], overview: OverviewPatch | undefined, userId: string = GUEST_USER_ID): Promise<VersionDto> {
+  return withProjectLock(projectId, async () => {
+    const db = getDb();
+    const p = getProjectRow(projectId, userId);
+    assertNoDraft(projectId);
+    const latest = getLatestVersion(projectId);
+    if (!latest) throw new ApiError("Düzenlemek için önce projede bir sürüm olmalı.", 400);
+    const prev = JSON.parse(latest.structureJson) as Structure;
+    let structure: Structure;
+    try {
+      structure = normalizeStructure(applyOps(prev, ops, overview), p.title);
+    } catch (err) {
+      if (err instanceof OpsError) throw new ApiError(err.message, 400);
+      throw err;
+    }
+    const diff = computeProjectDiff(prev, structure);
+    if (diff.counts.added + diff.counts.modified + diff.counts.removed === 0 && !diff.overviewChanged) {
+      throw new ApiError("Yapıda bir değişiklik yok.", 400);
+    }
+    const summary = editSummary({ added: diff.added.nodes.length, modified: diff.modified.nodes.length, removed: diff.removed.nodes.length });
+    const row = db.transaction((tx) =>
+      insertVersion(tx, { projectId, userInput: `[Elle düzenleme] ${summary}`, structure, diff, changeSummary: `${summary}.` })
+    );
+    return versionDto(row);
+  });
+}
+
 export const analyzeProject = (projectId: string, userId: string = GUEST_USER_ID) =>
   withProjectLock(projectId, () => analyzeUnlocked(projectId, userId));
 
@@ -553,10 +605,12 @@ export function setSuggestionStatus(
   db.update(schema.aiSuggestions).set({ status }).where(eq(schema.aiSuggestions.id, suggestionId)).run();
 }
 
-export const generatePrompt = (projectId: string, format: PromptFormat, userId: string = GUEST_USER_ID) =>
-  withProjectLock(projectId, () => generatePromptUnlocked(projectId, format, userId));
+export const DELTA_NEEDS_TWO_VERSIONS = "Fark promptu için en az iki sürüm gerekir; tam prompt için Tek Parça Ana Prompt'u kullanın.";
 
-async function generatePromptUnlocked(projectId: string, format: PromptFormat, userId: string): Promise<PromptDto> {
+export const generatePrompt = (projectId: string, format: PromptFormat, userId: string = GUEST_USER_ID, range: { fromVersion?: number; toVersion?: number } = {}) =>
+  withProjectLock(projectId, () => generatePromptUnlocked(projectId, format, userId, range));
+
+async function generatePromptUnlocked(projectId: string, format: PromptFormat, userId: string, range: { fromVersion?: number; toVersion?: number }): Promise<PromptDto> {
   const db = getDb();
   const p = getProjectRow(projectId, userId);
   const latest = getLatestVersion(projectId);
@@ -570,10 +624,10 @@ async function generatePromptUnlocked(projectId: string, format: PromptFormat, u
   };
   const opts = { maxTokens: 12000, timeoutMs: 900_000 };
   // Bölüm üretimi: bağlantı katmanının 3 denemesi bittikten sonra geçici hatada bölüm bir kez daha denenir.
-  const section = async (f: Exclude<PromptFormat, "all">): Promise<string> => {
+  const section = async (f: Exclude<PromptFormat, "all">, messages?: ChatMessage[]): Promise<string> => {
     for (let attempt = 1; ; attempt++) {
       try {
-        return stripFence(await chatCompletion(cfg, buildPromptMessages(p.title, structure, f), opts));
+        return stripFence(await chatCompletion(cfg, messages ?? buildPromptMessages(p.title, structure, f as Exclude<PromptFormat, "all" | "delta">), opts));
       } catch (err) {
         const transient = err instanceof LlmError && !err.timeout && (err.status === undefined || err.status === 429 || err.status >= 500);
         if (attempt >= 2 || !transient) throw err;
@@ -584,14 +638,32 @@ async function generatePromptUnlocked(projectId: string, format: PromptFormat, u
   const insertPrompt = (f: PromptFormat, markdown: string): PromptDto => {
     const r = { id: newId(), projectId, versionId: latest.id, format: f, contentMarkdown: markdown, createdAt: now() };
     db.insert(schema.generatedPrompts).values(r).run();
-    return { ...r, versionNumber: latest.versionNumber, format: f, createdAt: iso(r.createdAt) };
+    return { ...r, versionNumber: latest.versionNumber, fromVersionNumber: null, format: f, createdAt: iso(r.createdAt) };
   };
+  if (format === "delta") {
+    // U-04: fromVersion verilmezse toVersion-1, toVersion verilmezse son sürüm.
+    const toNo = range.toVersion ?? latest.versionNumber;
+    const fromNo = range.fromVersion ?? toNo - 1;
+    if (fromNo < 1 || latest.versionNumber < 2) throw new ApiError(DELTA_NEEDS_TWO_VERSIONS, 400);
+    if (fromNo >= toNo) throw new ApiError("Başlangıç sürümü, bitiş sürümünden küçük olmalı.", 400);
+    const find = (n: number) =>
+      db.select().from(schema.projectVersions).where(and(eq(schema.projectVersions.projectId, projectId), eq(schema.projectVersions.versionNumber, n))).get();
+    const [vFrom, vTo] = [find(fromNo), find(toNo)];
+    if (!vFrom) throw new ApiError(`v${fromNo} bulunamadı.`, 404);
+    if (!vTo) throw new ApiError(`v${toNo} bulunamadı.`, 404);
+    const delta = buildDeltaInput(JSON.parse(vFrom.structureJson) as Structure, JSON.parse(vTo.structureJson) as Structure);
+    const md = await section("delta", buildDeltaMessages(p.title, fromNo, toNo, delta));
+    const r = { id: newId(), projectId, versionId: vTo.id, fromVersionId: vFrom.id, format: "delta", contentMarkdown: md, createdAt: now() };
+    db.insert(schema.generatedPrompts).values(r).run();
+    return { id: r.id, projectId, versionId: vTo.id, versionNumber: toNo, fromVersionNumber: fromNo, format: "delta", contentMarkdown: md, createdAt: iso(r.createdAt) };
+  }
   if (format !== "all") return insertPrompt(format, await section(format));
 
   // "Herşey": üç formatın gerçek çıktısını tek belgede birleştir. Bir bölüm tükenirse tamamlananlar
   // kendi biçim adlarıyla ayrı kayıt olarak saklanır ve eksik bölüm kullanıcıya bildirilir.
-  const done: { f: Exclude<PromptFormat, "all">; text: string }[] = [];
-  const failed: { f: Exclude<PromptFormat, "all">; err: unknown }[] = [];
+  type Part = Exclude<PromptFormat, "all" | "delta">;
+  const done: { f: Part; text: string }[] = [];
+  const failed: { f: Part; err: unknown }[] = [];
   const parts = ["master", "phased", "docs"] as const;
   for (const [i, f] of parts.entries()) {
     reportStage(`Bölüm ${i + 1}/${parts.length}: ${FORMAT_LABEL[f]}`);
@@ -606,7 +678,7 @@ async function generatePromptUnlocked(projectId: string, format: PromptFormat, u
   }
   if (done.length === 0) throw failed[0].err;
   for (const d of done) insertPrompt(d.f, d.text);
-  const names = (l: { f: Exclude<PromptFormat, "all"> }[]) => l.map((x) => FORMAT_LABEL[x.f]).join(", ");
+  const names = (l: { f: Part }[]) => l.map((x) => FORMAT_LABEL[x.f]).join(", ");
   const reason = failed[0].err instanceof Error ? ` (${failed[0].err.message.slice(0, 200)})` : "";
   throw new LlmError(
     `"Herşey" tamamlanamadı. Eksik kalan bölüm: ${names(failed)}${reason}. Tamamlanan bölümler ayrı prompt olarak kaydedildi: ${names(done)}.`

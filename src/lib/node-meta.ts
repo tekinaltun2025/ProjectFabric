@@ -34,4 +34,5 @@ export const FORMAT_LABEL: Record<string, string> = {
   phased: "Fazlı Uygulama Planı",
   docs: "Teknik Doküman Paketi",
   all: "Herşey (Tüm Formatlar)",
+  delta: "Fark Promptu (iki sürüm arası)",
 };

@@ -1,15 +1,19 @@
 "use client";
 
 import { useEffect, useMemo, useState } from "react";
-import { Plus, Copy, Check, Download, Sparkles, MousePointerClick, MessageCircleQuestion, Send, CheckCircle2, FileCode2, GitCompareArrows } from "lucide-react";
+import { Plus, Copy, Check, Download, Sparkles, MousePointerClick, MessageCircleQuestion, Send, CheckCircle2, FileCode2, GitCompareArrows, Pencil, Trash2 } from "lucide-react";
 import clsx from "clsx";
 import type { ProjectDetailDto, VersionDto, SuggestionDto, ClarifySessionDto, DraftDto } from "@/lib/dto";
-import type { PromptFormat } from "@/lib/types";
+import type { PromptFormat, StructureNode, NodeType } from "@/lib/types";
+import { NODE_TYPES } from "@/lib/types";
+import { descendantIds, makeNodeId, removeNodeFromWork } from "@/lib/edit-ops";
+import { splitPromptFiles } from "@/lib/prompt-files";
 import { statusOf, diffCounts } from "@/lib/diff";
 import { NODE_TYPE_META, PRIORITY_LABEL, STATUS_LABEL, CATEGORY_LABEL, FORMAT_LABEL } from "@/lib/node-meta";
 import { formatDate } from "@/lib/client-api";
 import type { BusyState, RightTab } from "./studio";
-import { Badge, BusyText, Button, EmptyState, ScoreBar, Select, Spinner, Textarea } from "./ui";
+import { Badge, BusyText, Button, EmptyState, Input, ScoreBar, Select, Spinner, Textarea } from "./ui";
+import ScoreTrend from "./score-trend";
 
 interface Props {
   detail: ProjectDetailDto | null;
@@ -33,7 +37,19 @@ interface Props {
   onRejectDraft: () => void;
   onApplySuggestionsBatch: (sids: string[]) => void;
   onDismissSuggestion: (sid: string) => void;
-  onGeneratePrompt: (format: PromptFormat) => void;
+  onGeneratePrompt: (format: PromptFormat, range?: { fromVersion: number; toVersion: number }) => void;
+  /** U-01 elle düzenleme: yalnız son sürüm seçiliyken ve taslak yokken açık. */
+  canEdit: boolean;
+  /** Düğümlerin çalışma kopyası (düzenleme yoksa son sürümün düğümleri). */
+  workNodes: StructureNode[];
+  /** Son sürümdeki düğümler (taban). */
+  baseNodes: StructureNode[];
+  pendingCount: number;
+  titleInvalid: boolean;
+  onChangeNodes: (nodes: StructureNode[]) => void;
+  onSelectNode: (id: string | null) => void;
+  onSaveEdit: () => void;
+  onDiscardEdit: () => void;
 }
 
 const TABS: { id: RightTab; label: string }[] = [
@@ -56,6 +72,14 @@ export default function RightPanel(p: Props) {
   };
 
   const pendingCount = p.detail?.suggestions.filter((s) => s.status === "pending").length ?? 0;
+
+  // U-02: analiz maddesini ekleme kutusuna taşı ve netleştirme akışını başlat.
+  const canAddFromAnalysis = !!p.detail && !!p.latestVersion && !p.detail.draft && !activeClarify && !p.busy;
+  const addFromAnalysis = async (text: string) => {
+    if (!canAddFromAnalysis) return;
+    setInput(text);
+    if (await p.onStartClarify(text)) setInput("");
+  };
 
   return (
     <aside className="flex w-[380px] shrink-0 flex-col border-l border-edge bg-panel">
@@ -124,8 +148,20 @@ export default function RightPanel(p: Props) {
       </div>
 
       <div className="min-h-0 flex-1 overflow-y-auto p-3">
-        {p.tab === "detail" && <DetailTab detail={p.detail} currentVersion={p.currentVersion} prevVersion={p.prevVersion} selectedNodeId={p.selectedNodeId} />}
-        {p.tab === "analysis" && <AnalysisTab detail={p.detail} currentVersion={p.currentVersion} />}
+        {p.tab === "detail" && (
+          <DetailTab
+            detail={p.detail}
+            currentVersion={p.currentVersion}
+            prevVersion={p.prevVersion}
+            selectedNodeId={p.selectedNodeId}
+            canEdit={p.canEdit}
+            workNodes={p.workNodes}
+            baseNodes={p.baseNodes}
+            onChangeNodes={p.onChangeNodes}
+            onSelectNode={p.onSelectNode}
+          />
+        )}
+        {p.tab === "analysis" && <AnalysisTab detail={p.detail} currentVersion={p.currentVersion} canAdd={canAddFromAnalysis} onAdd={addFromAnalysis} />}
         {p.tab === "suggestions" && (
           <SuggestionsTab
             detail={p.detail}
@@ -137,6 +173,22 @@ export default function RightPanel(p: Props) {
         )}
         {p.tab === "prompt" && <PromptTab detail={p.detail} busy={p.busy} onGenerate={p.onGeneratePrompt} />}
       </div>
+
+      {p.pendingCount > 0 && (
+        <div className="shrink-0 space-y-2 border-t border-accent/40 bg-panel2/60 p-3">
+          <p className="text-xs font-medium text-fg">
+            <span className="font-bold text-accent2">{p.pendingCount}</span> değişiklik bekliyor
+            {p.titleInvalid && <span className="ml-1 text-removed">· başlık boş olamaz</span>}
+          </p>
+          <div className="flex gap-2">
+            <Button variant="success" className="flex-1" onClick={p.onSaveEdit} busy={p.busy?.action === "edit"} disabled={p.titleInvalid || (!!p.busy && p.busy.action !== "edit")}>
+              <CheckCircle2 className="h-4 w-4" /> Kaydet
+            </Button>
+            <Button variant="ghost" onClick={p.onDiscardEdit} disabled={!!p.busy}>Vazgeç</Button>
+          </div>
+          <p className="text-[10px] text-muted">Kaydet, LLM kullanmadan tek yeni sürüm yazar.</p>
+        </div>
+      )}
     </aside>
   );
 }
@@ -356,15 +408,19 @@ function DraftBox({
 
 /* ---------------- Detay sekmesi ---------------- */
 
-function DetailTab({ detail, currentVersion, prevVersion, selectedNodeId }: { detail: ProjectDetailDto | null; currentVersion: VersionDto | null; prevVersion: VersionDto | null; selectedNodeId: string | null }) {
+function DetailTab({ detail, currentVersion, prevVersion, selectedNodeId, canEdit, workNodes, baseNodes, onChangeNodes, onSelectNode }: {
+  detail: ProjectDetailDto | null; currentVersion: VersionDto | null; prevVersion: VersionDto | null; selectedNodeId: string | null;
+  canEdit: boolean; workNodes: StructureNode[]; baseNodes: StructureNode[]; onChangeNodes: (nodes: StructureNode[]) => void; onSelectNode: (id: string | null) => void;
+}) {
   const node = useMemo(() => {
     if (!selectedNodeId) return null;
     return (
+      (canEdit ? workNodes.find((n) => n.id === selectedNodeId) : undefined) ??
       currentVersion?.structure.nodes.find((n) => n.id === selectedNodeId) ??
       prevVersion?.structure.nodes.find((n) => n.id === selectedNodeId) ??
       null
     );
-  }, [selectedNodeId, currentVersion, prevVersion]);
+  }, [selectedNodeId, currentVersion, prevVersion, canEdit, workNodes]);
 
   if (!detail || !currentVersion) {
     return <EmptyState title="Proje seçilmedi" hint="Soldan bir proje seçin." />;
@@ -372,7 +428,8 @@ function DetailTab({ detail, currentVersion, prevVersion, selectedNodeId }: { de
 
   if (node && selectedNodeId) {
     const meta = NODE_TYPE_META[node.type];
-    const removed = !currentVersion.structure.nodes.some((n) => n.id === selectedNodeId);
+    const removed = !currentVersion.structure.nodes.some((n) => n.id === selectedNodeId) && !(canEdit && workNodes.some((n) => n.id === selectedNodeId));
+    const isNewNode = canEdit && !baseNodes.some((n) => n.id === selectedNodeId);
     const history = detail.versions
       .map((v) => ({ v, n: v.structure.nodes.find((x) => x.id === selectedNodeId) }))
       .filter((h) => h.n);
@@ -392,6 +449,9 @@ function DetailTab({ detail, currentVersion, prevVersion, selectedNodeId }: { de
             {node.parentId && <Badge>Ebeveyn: {node.parentId}</Badge>}
           </div>
         </div>
+        {canEdit && !removed && (
+          <NodeEditor key={node.id} node={node} nodes={workNodes} baseNodes={baseNodes} isNew={isNewNode} onChange={onChangeNodes} onSelect={onSelectNode} />
+        )}
         <div>
           <h4 className="mb-1.5 text-xs font-semibold text-muted">Bu bileşenin versiyon geçmişi</h4>
           <div className="space-y-1.5">
@@ -410,7 +470,7 @@ function DetailTab({ detail, currentVersion, prevVersion, selectedNodeId }: { de
                 </div>
               );
             })}
-            {history.length === 0 && <p className="text-xs text-muted">Bu düğüm hiçbir versiyonda bulunamadı.</p>}
+            {history.length === 0 && <p className="text-xs text-muted">{isNewNode ? "Yeni düğüm: kaydedilene kadar geçmişi yok." : "Bu düğüm hiçbir versiyonda bulunamadı."}</p>}
           </div>
         </div>
       </div>
@@ -442,6 +502,116 @@ function DetailTab({ detail, currentVersion, prevVersion, selectedNodeId }: { de
   );
 }
 
+const PRIORITY_VALUES = ["low", "medium", "high"] as const;
+const STATUS_VALUES = ["planned", "in_progress", "done"] as const;
+
+/** U-01: seçili düğümün alanlarını düzenler; değişiklikler istemcide birikir, sürüm yalnız Kaydet ile yazılır. */
+function NodeEditor({ node, nodes, baseNodes, isNew, onChange, onSelect }: {
+  node: StructureNode; nodes: StructureNode[]; baseNodes: StructureNode[]; isNew: boolean;
+  onChange: (nodes: StructureNode[]) => void; onSelect: (id: string | null) => void;
+}) {
+  const [editing, setEditing] = useState(isNew);
+  const [adding, setAdding] = useState(false);
+  const [childTitle, setChildTitle] = useState("");
+  const isRoot = node.parentId === null;
+  const old = baseNodes.find((n) => n.id === node.id);
+  const dirty = !old || (["parentId", "type", "title", "description", "priority", "status"] as const).some((f) => old[f] !== node[f]);
+  const set = (patch: Partial<StructureNode>) => onChange(nodes.map((n) => (n.id === node.id ? { ...n, ...patch } : n)));
+  const blocked = new Set([node.id, ...descendantIds(nodes, node.id)]);
+
+  const remove = () => {
+    const kids = nodes.filter((n) => n.parentId === node.id).length;
+    const msg = `"${node.title}" silinsin mi?${kids > 0 ? ` Altındaki ${kids} düğüm silinmez, köke bağlanır.` : ""} Kaydet'e basana kadar sürüm yazılmaz.`;
+    if (!confirm(msg)) return;
+    onChange(removeNodeFromWork(nodes, node.id));
+    onSelect(null);
+  };
+
+  const addChild = () => {
+    const title = childTitle.trim();
+    if (!title) return;
+    const child: StructureNode = { id: makeNodeId(title, nodes.map((n) => n.id)), parentId: node.id, type: "feature", title, description: "", priority: "medium", status: "planned" };
+    onChange([...nodes, child]);
+    setChildTitle("");
+    setAdding(false);
+    onSelect(child.id);
+  };
+
+  return (
+    <div className="space-y-2 rounded-lg border border-edge bg-panel2/30 p-3">
+      <div className="flex flex-wrap items-center gap-1.5">
+        <Button size="sm" variant={editing ? "primary" : "subtle"} onClick={() => setEditing((v) => !v)}>
+          <Pencil className="h-3 w-3" /> {editing ? "Düzenlemeyi kapat" : "Düzenle"}
+        </Button>
+        <Button size="sm" variant="subtle" onClick={() => setAdding((v) => !v)}>
+          <Plus className="h-3 w-3" /> Alt düğüm ekle
+        </Button>
+        {!isRoot && (
+          <Button size="sm" variant="danger" onClick={remove}>
+            <Trash2 className="h-3 w-3" /> Sil
+          </Button>
+        )}
+        {dirty && <Badge tone="modified">{isNew ? "yeni · kaydedilmedi" : "değişti · kaydedilmedi"}</Badge>}
+      </div>
+
+      {adding && (
+        <div className="flex gap-1.5">
+          <Input
+            className="py-1 text-xs"
+            placeholder="Yeni alt düğümün başlığı"
+            value={childTitle}
+            autoFocus
+            onChange={(e) => setChildTitle(e.target.value)}
+            onKeyDown={(e) => { if (e.key === "Enter") addChild(); }}
+          />
+          <Button size="sm" variant="success" onClick={addChild} disabled={!childTitle.trim()}>Ekle</Button>
+        </div>
+      )}
+
+      {editing && (
+        <div className="space-y-2">
+          <label className="block space-y-0.5">
+            <span className="text-[10px] font-medium text-muted">Başlık</span>
+            <Input className="py-1 text-xs" value={node.title} onChange={(e) => set({ title: e.target.value })} />
+          </label>
+          <label className="block space-y-0.5">
+            <span className="text-[10px] font-medium text-muted">Açıklama</span>
+            <Textarea rows={4} className="py-1 text-xs" value={node.description} onChange={(e) => set({ description: e.target.value })} />
+          </label>
+          <div className="grid grid-cols-2 gap-2">
+            <label className="block space-y-0.5">
+              <span className="text-[10px] font-medium text-muted">Öncelik</span>
+              <Select className="w-full py-1 text-xs" value={node.priority} onChange={(e) => set({ priority: e.target.value as StructureNode["priority"] })}>
+                {PRIORITY_VALUES.map((v) => <option key={v} value={v}>{PRIORITY_LABEL[v]}</option>)}
+              </Select>
+            </label>
+            <label className="block space-y-0.5">
+              <span className="text-[10px] font-medium text-muted">Durum</span>
+              <Select className="w-full py-1 text-xs" value={node.status} onChange={(e) => set({ status: e.target.value as StructureNode["status"] })}>
+                {STATUS_VALUES.map((v) => <option key={v} value={v}>{STATUS_LABEL[v]}</option>)}
+              </Select>
+            </label>
+            <label className="block space-y-0.5">
+              <span className="text-[10px] font-medium text-muted">Tür</span>
+              <Select className="w-full py-1 text-xs" value={node.type} onChange={(e) => set({ type: e.target.value as NodeType })}>
+                {NODE_TYPES.map((v) => <option key={v} value={v}>{NODE_TYPE_META[v].label}</option>)}
+              </Select>
+            </label>
+            {!isRoot && (
+              <label className="block space-y-0.5">
+                <span className="text-[10px] font-medium text-muted">Ebeveyn</span>
+                <Select className="w-full py-1 text-xs" value={node.parentId ?? ""} onChange={(e) => set({ parentId: e.target.value })}>
+                  {nodes.filter((n) => !blocked.has(n.id)).map((n) => <option key={n.id} value={n.id}>{n.title} ({n.id})</option>)}
+                </Select>
+              </label>
+            )}
+          </div>
+        </div>
+      )}
+    </div>
+  );
+}
+
 function Stat({ label, value }: { label: string; value: number }) {
   return (
     <div className="rounded-md border border-edge bg-panel2/50 py-2">
@@ -453,14 +623,27 @@ function Stat({ label, value }: { label: string; value: number }) {
 
 /* ---------------- Analiz sekmesi ---------------- */
 
-function AnalysisTab({ detail, currentVersion }: { detail: ProjectDetailDto | null; currentVersion: VersionDto | null }) {
+function AnalysisTab({ detail, currentVersion, canAdd, onAdd }: { detail: ProjectDetailDto | null; currentVersion: VersionDto | null; canAdd: boolean; onAdd: (text: string) => void }) {
   if (!detail || detail.analyses.length === 0) {
     return <EmptyState title="Henüz analiz raporu yok" hint="Üst araç çubuğundaki 'Analiz Et' butonu, güncel yapıyı eleştirel bir mimar gözüyle inceleyip olgunluk skoru üretir." />;
   }
   const forVersion = currentVersion ? detail.analyses.filter((a) => a.versionId === currentVersion.id) : [];
   const shown = forVersion.length > 0 ? forVersion : detail.analyses;
+  // U-03: sürüm başına en güncel analizin skoru (analizler yeniden eskiye sıralı gelir).
+  const byVersion = new Map<number, number>();
+  for (const a of detail.analyses) if (!byVersion.has(a.versionNumber)) byVersion.set(a.versionNumber, a.readinessScore);
+  const trend = [...byVersion].map(([version, score]) => ({ version, score })).sort((a, b) => a.version - b.version);
   return (
     <div className="space-y-4">
+      {trend.length >= 2 && (
+        <div className="rounded-lg border border-edge bg-panel2/40 p-3">
+          <div className="flex items-center justify-between text-xs">
+            <span className="font-semibold text-muted">Skor trendi</span>
+            <span className="text-[10px] text-muted">v{trend[0].version} %{trend[0].score} → v{trend[trend.length - 1].version} %{trend[trend.length - 1].score}</span>
+          </div>
+          <div className="mt-1 flex justify-center"><ScoreTrend points={trend} width={320} height={56} /></div>
+        </div>
+      )}
       {forVersion.length === 0 && (
         <p className="rounded-md border border-edge bg-panel2/40 p-2 text-[11px] text-muted">
           Seçili versiyon için analiz yok; en güncel rapor gösteriliyor.
@@ -481,8 +664,8 @@ function AnalysisTab({ detail, currentVersion }: { detail: ProjectDetailDto | nu
             <ScoreBar label="Uygulanabilirlik" value={a.report.scores.feasibility} />
           </div>
           <ReportList title="Güçlü Yönler" items={a.report.strengths} tone="added" />
-          <ReportList title="Eksik / Tanımsız Noktalar" items={a.report.gaps} tone="modified" />
-          <ReportList title="Mantıksal Çelişkiler" items={a.report.contradictions} tone="removed" />
+          <ReportList title="Eksik / Tanımsız Noktalar" items={a.report.gaps} tone="modified" onAdd={canAdd ? (t) => onAdd(`Analiz raporundaki eksik: ${t}`) : undefined} />
+          <ReportList title="Mantıksal Çelişkiler" items={a.report.contradictions} tone="removed" onAdd={canAdd ? (t) => onAdd(`Analiz raporundaki çelişki: ${t}`) : undefined} />
           <ReportList title="Teknik Riskler ve Darboğazlar" items={a.report.risks} tone="removed" />
         </div>
       ))}
@@ -490,14 +673,23 @@ function AnalysisTab({ detail, currentVersion }: { detail: ProjectDetailDto | nu
   );
 }
 
-function ReportList({ title, items, tone }: { title: string; items: string[]; tone: "added" | "modified" | "removed" }) {
+function ReportList({ title, items, tone, onAdd }: { title: string; items: string[]; tone: "added" | "modified" | "removed"; onAdd?: (text: string) => void }) {
   if (items.length === 0) return null;
   return (
     <div>
       <h4 className={clsx("mb-1 text-xs font-bold", tone === "added" ? "text-added" : tone === "modified" ? "text-modified" : "text-removed")}>{title}</h4>
       <ul className="space-y-1">
         {items.map((it, i) => (
-          <li key={i} className="rounded bg-panel2/60 px-2 py-1.5 text-[11px] leading-snug text-fg/90">{it}</li>
+          <li key={i} className="rounded bg-panel2/60 px-2 py-1.5 text-[11px] leading-snug text-fg/90">
+            {it}
+            {onAdd && (
+              <div className="mt-1">
+                <Button size="sm" variant="success" onClick={() => onAdd(it)} title="Maddeyi ekleme kutusuna taşır ve netleştirmeyi başlatır">
+                  <Plus className="h-3 w-3" /> Projeye ekle
+                </Button>
+              </div>
+            )}
+          </li>
         ))}
       </ul>
     </div>
@@ -570,8 +762,10 @@ function SuggestionCard({ s, applyBusy, selected, onToggle, onDismiss }: { s: Su
 
 /* ---------------- Prompt sekmesi ---------------- */
 
-function PromptTab({ detail, busy, onGenerate }: { detail: ProjectDetailDto | null; busy: BusyState; onGenerate: (f: PromptFormat) => void }) {
+function PromptTab({ detail, busy, onGenerate }: { detail: ProjectDetailDto | null; busy: BusyState; onGenerate: (f: PromptFormat, range?: { fromVersion: number; toVersion: number }) => void }) {
   const [format, setFormat] = useState<PromptFormat>("master");
+  const [fromV, setFromV] = useState<number | null>(null);
+  const [toV, setToV] = useState<number | null>(null);
   const [copiedId, setCopiedId] = useState<string | null>(null);
 
   if (!detail) return <EmptyState title="Proje seçilmedi" />;
@@ -592,6 +786,12 @@ function PromptTab({ detail, busy, onGenerate }: { detail: ProjectDetailDto | nu
     URL.revokeObjectURL(url);
   };
 
+  const nums = detail.versions.map((v) => v.versionNumber);
+  const latestNo = nums.length ? nums[nums.length - 1] : 0;
+  const to = toV !== null && nums.includes(toV) ? toV : latestNo;
+  const from = fromV !== null && nums.includes(fromV) && fromV < to ? fromV : Math.max(nums[0] ?? 1, to - 1);
+  const deltaBlocked = format === "delta" && (nums.length < 2 || from >= to);
+
   const slug = detail.project.title.toLocaleLowerCase("tr").replace(/[^a-z0-9ğüşıöç]+/gi, "-").replace(/^-+|-+$/g, "");
 
   return (
@@ -602,8 +802,25 @@ function PromptTab({ detail, busy, onGenerate }: { detail: ProjectDetailDto | nu
           <option value="phased">Fazlı Uygulama Planı</option>
           <option value="docs">Teknik Doküman Paketi (PRD + ARCH + TASKS)</option>
           <option value="all">Herşey — Tüm Formatlar Bir Arada</option>
+          <option value="delta">Fark Promptu (iki sürüm arası)</option>
         </Select>
-        <Button variant="primary" className="w-full" onClick={() => onGenerate(format)} busy={busy?.action === "prompt"} disabled={!detail.project.currentVersionNumber}>
+        {format === "delta" && (
+          <div className="space-y-1">
+            <div className="flex items-center gap-2 text-xs text-muted">
+              <Select className="flex-1" value={from} onChange={(e) => setFromV(Number(e.target.value))} disabled={nums.length < 2}>
+                {nums.slice(0, -1).map((n) => <option key={n} value={n}>v{n}</option>)}
+              </Select>
+              →
+              <Select className="flex-1" value={to} onChange={(e) => setToV(Number(e.target.value))} disabled={nums.length < 2}>
+                {nums.slice(1).map((n) => <option key={n} value={n}>v{n}</option>)}
+              </Select>
+            </div>
+            <p className="text-[11px] text-muted">
+              {nums.length < 2 ? "Fark promptu için en az iki sürüm gerekir; tam prompt için Tek Parça Ana Prompt'u kullanın." : "Yalnız bu iki sürüm arasında eklenen, değişen ve kaldırılan öğeler promptlanır; çalışan kod yeniden yazdırılmaz."}
+            </p>
+          </div>
+        )}
+        <Button variant="primary" className="w-full" onClick={() => onGenerate(format, format === "delta" ? { fromVersion: from, toVersion: to } : undefined)} busy={busy?.action === "prompt"} disabled={!detail.project.currentVersionNumber || deltaBlocked}>
           <FileCode2 className="h-4 w-4" /> Prompt Çıkar
         </Button>
       </div>
@@ -614,7 +831,7 @@ function PromptTab({ detail, busy, onGenerate }: { detail: ProjectDetailDto | nu
         <div key={pr.id} className="rounded-lg border border-edge bg-panel2/40 p-3">
           <div className="flex items-center gap-2">
             <Badge tone="accent">{FORMAT_LABEL[pr.format]}</Badge>
-            <span className="text-[10px] text-muted">v{pr.versionNumber} · {formatDate(pr.createdAt)}</span>
+            <span className="text-[10px] text-muted">{pr.fromVersionNumber != null ? `v${pr.fromVersionNumber} → v${pr.versionNumber}` : `v${pr.versionNumber}`} · {formatDate(pr.createdAt)}</span>
           </div>
           <pre className="mt-2 max-h-80 overflow-auto whitespace-pre-wrap rounded bg-bg/70 p-2.5 text-[11px] leading-relaxed text-fg/90">{pr.contentMarkdown}</pre>
           <div className="mt-2 flex gap-2">
@@ -626,6 +843,15 @@ function PromptTab({ detail, busy, onGenerate }: { detail: ProjectDetailDto | nu
               <Download className="h-3 w-3" /> .md İndir
             </Button>
           </div>
+          {(pr.format === "docs" || pr.format === "all") && (
+            <div className="mt-2 flex flex-wrap gap-1.5">
+              {splitPromptFiles(pr.contentMarkdown).map((f) => (
+                <Button key={f.name} size="sm" variant="subtle" onClick={() => download(f.name, f.content)} title={`${f.name} dosyasını ayrı indir`}>
+                  <Download className="h-3 w-3" /> {f.name} indir
+                </Button>
+              ))}
+            </div>
+          )}
         </div>
       ))}
     </div>

@@ -293,6 +293,57 @@ async function main() {
   await fetch(`${BASE}/api/projects/${pid}/draft`, { method: "DELETE", headers: { cookie } });
   console.log("PASS C-07 (HTTP): iş sürerken /progress aşamayı verir, bitince busy=false");
 
+  // --- U-01, U-04, G-05 (HTTP) ---
+  for (const [m, u] of [["POST", `/api/projects/${pid}/edit`], ["GET", `/api/projects/${pid}/export`], ["POST", "/api/projects/import"]]) {
+    assert.equal((await fetch(`${BASE}${u}`, { method: m, headers: { "Content-Type": "application/json" }, body: m === "POST" ? "{}" : undefined })).status, 401, `${m} ${u} oturumsuz`);
+  }
+  d = await detail(pid);
+  const aNode = d.versions.at(-1)!.structure.nodes.find((n) => n.id !== "root")!.id;
+  const llmBefore = llm.requests.length;
+  r = await jpost(`/api/projects/${pid}/edit`, { ops: [{ op: "update", kind: "node", id: aNode, changes: { status: "done" } }, { op: "add", kind: "node", item: { id: "elle-eklenen", parentId: aNode, type: "feature", title: "Elle", description: "", priority: "low", status: "planned" } }] }, cookie);
+  assert.equal(r.status, 201);
+  const ev = ((await r.json()) as { version: { versionNumber: number; userInput: string; diff: { modified: { nodes: string[] }; added: { nodes: string[] } } } }).version;
+  assert.deepEqual(ev.diff.modified.nodes, [aNode]);
+  assert.deepEqual(ev.diff.added.nodes, ["elle-eklenen"]);
+  assert.equal(ev.userInput, "[Elle düzenleme] 1 düğüm değişti, 1 eklendi");
+  assert.equal(llm.requests.length, llmBefore, "elle düzenleme sahte LLM'e istek göndermedi");
+  r = await jpost(`/api/projects/${pid}/edit`, { ops: [{ op: "remove", kind: "node", id: "root" }] }, cookie);
+  assert.equal(r.status, 400);
+  r = await jpost(`/api/projects/${pid}/edit`, { ops: [{ op: "bozuk" }] }, cookie);
+  assert.equal(r.status, 400);
+  console.log("PASS U-01 (HTTP): edit -> yeni sürüm (durum 'değişti', düğüm eklendi), LLM isteği yok; kök silme ve bozuk işlem 400; oturumsuz 401");
+  // fark promptu
+  const lastNo = ev.versionNumber;
+  r = await jpost(`/api/projects/${pid}/generate-prompt`, { format: "delta", fromVersion: 0 }, cookie);
+  assert.equal(r.status, 400);
+  assert.match(((await r.json()) as { error: string }).error, /en az iki sürüm gerekir/);
+  llm.reset();
+  r = await jpost(`/api/projects/${pid}/generate-prompt`, { format: "delta", fromVersion: lastNo - 1, toVersion: lastNo }, cookie);
+  assert.equal(r.status, 201);
+  const dp = ((await r.json()) as { prompt: { format: string; fromVersionNumber: number; versionNumber: number } }).prompt;
+  assert.deepEqual([dp.format, dp.fromVersionNumber, dp.versionNumber], ["delta", lastNo - 1, lastNo]);
+  assert.equal(llm.requests.length, 1);
+  console.log(`PASS U-04 (HTTP): delta v${lastNo - 1} → v${lastNo}; fromVersion 0 anlaşılır 400`);
+  // dışa aktar -> içe aktar -> kopya listede
+  r = await fetch(`${BASE}/api/projects/${pid}/export`, { headers: { cookie } });
+  assert.equal(r.status, 200);
+  assert.match(r.headers.get("content-disposition") ?? "", /attachment/);
+  const exported = await r.text();
+  assert.ok(!exported.includes("GIZLI-ANAHTAR") && !exported.includes("api_key"), "dışa aktarımda anahtar yok");
+  const nb = await vcount(pid);
+  r = await fetch(`${BASE}/api/projects/import`, { method: "POST", headers: { "Content-Type": "application/json", cookie }, body: exported });
+  assert.equal(r.status, 201);
+  const imp = ((await r.json()) as { project: { id: string; versions: number } }).project;
+  assert.equal(imp.versions, nb);
+  assert.notEqual(imp.id, pid);
+  assert.equal(await vcount(imp.id), nb);
+  const copyList = ((await (await fetch(`${BASE}/api/projects`, { headers: { cookie } })).json()) as { projects: { id: string }[] }).projects;
+  assert.ok(copyList.some((p) => p.id === imp.id) && copyList.some((p) => p.id === pid));
+  r = await fetch(`${BASE}/api/projects/import`, { method: "POST", headers: { "Content-Type": "application/json", cookie }, body: "{\"bozuk\":1}" });
+  assert.equal(r.status, 400);
+  console.log(`PASS G-05 (HTTP): dışa aktar -> içe aktar: ${nb} sürümlü kopya listede; bozuk dosya 400`);
+  llm.setScenario("valid", 0);
+
   // --- G-04: SIGTERM'de WAL checkpoint ---
   const wal = `${dbPath}-wal`;
   const walBefore = fs.existsSync(wal) ? fs.statSync(wal).size : 0;

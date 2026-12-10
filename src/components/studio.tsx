@@ -3,7 +3,8 @@
 import { useCallback, useEffect, useMemo, useRef, useState } from "react";
 import { FolderKanban, CheckCircle2, AlertTriangle } from "lucide-react";
 import type { ProjectDetailDto, ProjectDto, VersionDto } from "@/lib/dto";
-import { emptyStructure, type PromptFormat } from "@/lib/types";
+import { emptyStructure, type PromptFormat, type StructureNode } from "@/lib/types";
+import { nodesToOps } from "@/lib/edit-ops";
 import { resolveStructure } from "@/lib/ops";
 import { computeProjectDiff } from "@/lib/diff";
 import { clientApi } from "@/lib/client-api";
@@ -35,6 +36,8 @@ export default function Studio() {
   const [showRemoved, setShowRemoved] = useState(true);
   // Taslaktaki silme önerilerinden kullanıcının onayladıkları ("node:<id>"); varsayılan: hiçbiri.
   const [approvedRemovals, setApprovedRemovals] = useState<string[]>([]);
+  // U-01: düğümlerin çalışma kopyası (null = bekleyen düzenleme yok). Yalnız son sürüm düzenlenir.
+  const [editNodes, setEditNodes] = useState<StructureNode[] | null>(null);
   const toastTimer = useRef<ReturnType<typeof setTimeout> | null>(null);
 
   const notify = useCallback((kind: "ok" | "err", text: string) => {
@@ -224,11 +227,11 @@ export default function Studio() {
     });
   };
 
-  const handleGeneratePrompt = (format: PromptFormat) => {
+  const handleGeneratePrompt = (format: PromptFormat, range?: { fromVersion: number; toVersion: number }) => {
     if (!projectId) return;
     run("prompt", "Geliştirme promptu derleniyor…", async () => {
       try {
-        await clientApi.generatePrompt(projectId, format);
+        await clientApi.generatePrompt(projectId, format, range);
       } catch (err) {
         // "Herşey" kısmen tamamlanmış olabilir: kaydedilen bölümler görünsün, hata yine bildirilsin.
         await refreshDetail(projectId).catch(() => undefined);
@@ -253,6 +256,38 @@ export default function Studio() {
     try {
       await clientApi.dismissSuggestion(projectId, sid);
       await refreshDetail(projectId);
+    } catch (err) {
+      notify("err", err instanceof Error ? err.message : String(err));
+    }
+  };
+
+  const handleSaveEdit = () => {
+    if (!projectId || !editNodes || !latestVersion) return;
+    const ops = nodesToOps(latestVersion.structure.nodes, editNodes);
+    if (ops.length === 0) return setEditNodes(null);
+    run("edit", "Elle düzenleme kaydediliyor…", async () => {
+      const { version } = await clientApi.editProject(projectId, ops);
+      setEditNodes(null);
+      await refreshDetail(projectId);
+      await refreshProjects(search || undefined);
+      setVersionNumber(version.versionNumber);
+      setSelectedNodeId(null);
+      notify("ok", `Düzenleme kaydedildi → v${version.versionNumber} (${version.userInput.replace("[Elle düzenleme] ", "")}).`);
+    });
+  };
+
+  const handleExport = (id: string) => {
+    // Çerezle kimlik doğrulanan düz GET; tarayıcı dosyayı Content-Disposition ile indirir.
+    const a = document.createElement("a");
+    a.href = clientApi.exportUrl(id);
+    a.click();
+  };
+
+  const handleImport = async (file: File) => {
+    try {
+      const { project } = await clientApi.importProject(await file.text());
+      await refreshProjects(search || undefined);
+      notify("ok", `"${project.title}" içe aktarıldı (${project.versions} sürüm). Yeni proje olarak eklendi.`);
     } catch (err) {
       notify("err", err instanceof Error ? err.message : String(err));
     }
@@ -295,6 +330,13 @@ export default function Studio() {
   // Taslak varken harita, taslağı "sürüm", son sürümü "önceki" gibi gösterir; fark seçili silmelere göre hesaplanır.
   const draft = detail?.draft ?? null;
   useEffect(() => setApprovedRemovals([]), [draft?.id]);
+  // Bekleyen elle düzenleme, proje/sürüm/taslak değişince bırakılır (yalnız son sürüm düzenlenebilir).
+  useEffect(() => setEditNodes(null), [projectId, versionNumber, draft?.id]);
+  const canEdit = !!latestVersion && !draft && currentVersion?.id === latestVersion.id;
+  const baseNodes = latestVersion?.structure.nodes ?? [];
+  const workNodes = editNodes ?? baseNodes;
+  const pendingCount = canEdit && editNodes ? nodesToOps(baseNodes, editNodes).length : 0;
+  const titleInvalid = !!editNodes && editNodes.some((n) => !n.title.trim());
   const draftVersion = useMemo<VersionDto | null>(() => {
     if (!draft || !detail) return null;
     const base = versions.find((v) => v.id === draft.baseVersionId) ?? null;
@@ -326,6 +368,8 @@ export default function Studio() {
         onCloseProject={handleCloseProject}
         onNewProject={() => setNewProjectOpen(true)}
         onDeleteProject={handleDeleteProject}
+        onExportProject={handleExport}
+        onImportProject={handleImport}
         projectTitle={detail?.project.title ?? null}
         versions={versions}
         selectedVersion={versionNumber}
@@ -417,6 +461,15 @@ export default function Studio() {
             onApplySuggestionsBatch={handleApplySuggestionsBatch}
             onDismissSuggestion={handleDismissSuggestion}
             onGeneratePrompt={handleGeneratePrompt}
+            canEdit={canEdit}
+            workNodes={workNodes}
+            baseNodes={baseNodes}
+            pendingCount={pendingCount}
+            titleInvalid={titleInvalid}
+            onChangeNodes={setEditNodes}
+            onSelectNode={setSelectedNodeId}
+            onSaveEdit={handleSaveEdit}
+            onDiscardEdit={() => setEditNodes(null)}
           />
         </div>
       </div>

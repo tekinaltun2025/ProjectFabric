@@ -10,6 +10,7 @@ import type {
   DraftDto,
 } from "./dto";
 import type { PromptFormat, Settings } from "./types";
+import type { Op } from "./ops";
 import type { ProjectDiff } from "./diff";
 
 async function api<T>(path: string, init?: RequestInit): Promise<T> {
@@ -67,8 +68,12 @@ export const clientApi = {
       method: "PATCH",
       body: JSON.stringify({ status: "dismissed" }),
     }),
-  generatePrompt: (id: string, format: PromptFormat) =>
-    post<{ prompt: PromptDto }>(`/api/projects/${id}/generate-prompt`, { format }),
+  generatePrompt: (id: string, format: PromptFormat, range?: { fromVersion: number; toVersion: number }) =>
+    post<{ prompt: PromptDto }>(`/api/projects/${id}/generate-prompt`, { format, ...(format === "delta" ? range : {}) }),
+  editProject: (id: string, ops: Op[]) => post<{ version: VersionDto }>(`/api/projects/${id}/edit`, { ops }),
+  exportUrl: (id: string) => `/api/projects/${id}/export`,
+  importProject: (fileText: string) =>
+    api<{ project: { id: string; title: string; versions: number } }>("/api/projects/import", { method: "POST", body: fileText }),
   diff: (id: string, from: number, to: number) =>
     api<{ from: number; to: number; diff: ProjectDiff }>(
       `/api/projects/${id}/diff?from=${from}&to=${to}`

@@ -117,6 +117,11 @@ export function createDb(filePath?: string) {
   if (!cols.some((c) => c.name === "user_id")) {
     sqlite.exec("ALTER TABLE projects ADD COLUMN user_id TEXT NOT NULL DEFAULT 'local'");
   }
+  // U-04: fark promptunun başlangıç sürümü (boş bırakılabilir; mevcut satırlar NULL kalır).
+  const gpCols = sqlite.pragma("table_info(generated_prompts)") as { name: string }[];
+  if (!gpCols.some((c) => c.name === "from_version_id")) {
+    sqlite.exec("ALTER TABLE generated_prompts ADD COLUMN from_version_id TEXT");
+  }
   // Misafir ayarlarını eski 'default' satırından 'local'e taşı (mevcut yapılandırma korunur).
   sqlite.exec(
     "INSERT INTO app_settings (id, provider, base_url, api_key, model_name, temperature) " +

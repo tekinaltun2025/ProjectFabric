@@ -10,7 +10,11 @@ export const maxDuration = 600;
 
 type Ctx = { params: Promise<{ id: string }> };
 
-const bodySchema = z.object({ format: z.enum(PROMPT_FORMATS) });
+const bodySchema = z.object({
+  format: z.enum(PROMPT_FORMATS),
+  fromVersion: z.number().int().min(0).optional(),
+  toVersion: z.number().int().min(1).optional(),
+});
 
 export async function POST(req: Request, ctx: Ctx) {
   try {
@@ -18,9 +22,9 @@ export async function POST(req: Request, ctx: Ctx) {
     const { id } = await ctx.params;
     const userId = await getCurrentUserId();
     const body = bodySchema.parse(await readJson(req));
-    return ok({ prompt: await generatePrompt(id, body.format, userId) }, 201);
+    return ok({ prompt: await generatePrompt(id, body.format, userId, { fromVersion: body.fromVersion, toVersion: body.toVersion }) }, 201);
   } catch (err) {
-    if (err instanceof z.ZodError) return fail("Geçersiz format. master | phased | docs | all olmalı.");
+    if (err instanceof z.ZodError) return fail("Geçersiz format. master | phased | docs | all | delta olmalı (fromVersion, toVersion tam sayı).");
     return handlerError(err);
   }
 }

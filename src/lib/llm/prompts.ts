@@ -1,6 +1,7 @@
 import type { ChatMessage } from "./client";
 import type { Structure, PromptFormat } from "../types";
 import type { ClarifyRound } from "../clarify-store";
+import type { DeltaInput } from "../delta";
 
 /**
  * Sistem prompt şablonları (Türkçe).
@@ -99,11 +100,11 @@ Her kategoriden en az 1, toplam 6-10 öneri üret. description: önerinin ne old
 export function buildPromptMessages(
   projectTitle: string,
   structure: Structure,
-  format: Exclude<PromptFormat, "all">
+  format: Exclude<PromptFormat, "all" | "delta">
 ): ChatMessage[] {
   const base = `Sen, kod yazan yapay zeka araçlarına (Cursor, Claude Code, Copilot vb.) verilmek üzere eksiksiz geliştirme promptları hazırlayan bir kıdemli yazılım mimarısın. Projenin zaman içinde biriken TÜM detaylarını, modüllerini, iş kurallarını ve teknik kararlarını derle. Çıktı doğrudan Markdown olsun (JSON değil). Türkçe yaz; teknik terimler İngilizce kalabilir.`;
 
-  const formatInstructions: Record<Exclude<PromptFormat, "all">, string> = {
+  const formatInstructions: Record<Exclude<PromptFormat, "all" | "delta">, string> = {
     master: `FORMAT: Tek Parça Ana Prompt (Master Prompt).
 Şu bölümleri içersin:
 1. Rol ve Hedef (kod yazan modele hitaben)
@@ -135,6 +136,29 @@ Her faz, kod yazan modele doğrudan verilebilecek bağımsız bir prompt olsun; 
       role: "user",
       content: `PROJE: ${projectTitle}\n\nTÜM PROJE YAPISI (modüller, özellikler, veri modelleri, kurallar, ekranlar, entegrasyonlar, teknik kararlar):\n${JSON.stringify(structure, null, 1)}\n\n${formatInstructions[format]}\n\nMarkdown çıktısını üret.`,
     },
+  ];
+}
+
+/**
+ * U-04 fark promptu: kod yazan modele yalnız iki sürüm arasındaki farkı uygulatır.
+ * Girdi `buildDeltaInput` çıktısıdır; değişmemiş düğümlerin açıklamaları buraya girmez.
+ */
+export function buildDeltaMessages(projectTitle: string, fromVersion: number, toVersion: number, delta: DeltaInput): ChatMessage[] {
+  const system = `Sen, kod yazan yapay zeka araçlarına (Cursor, Claude Code, Copilot vb.) verilmek üzere FARK promptları hazırlayan bir kıdemli yazılım mimarısın. Girdide bir projenin iki sürümü arasındaki fark var (kod tarafından hesaplandı). Bu farkı, kod yazan modele doğrudan verilecek bir görev promptuna çevir.
+
+KURALLAR:
+- Promptu alan model projenin önceki sürümünü zaten kodlamış ve çalışan bir kod tabanı var. Ona açıkça söyle: YALNIZ bu farkı uygula; mevcut çalışan kodu yeniden yazma, yeniden düzenleme, silme.
+- Yalnızca girdide verilen eklenen, değişen ve kaldırılan öğeleri iş olarak listele. "Bağlam" bölümündeki düğümler iş DEĞİLDİR; yalnız yapıyı anlamak içindir, onlar için görev yazma.
+- Değişen öğelerde eski ve yeni değeri karşılaştırarak tam olarak neyin değiştiğini söyle.
+- Kaldırılan öğeler için hangi kodun kaldırılacağını ya da kullanım dışı bırakılacağını belirt.
+- Etkilenen bağlantıları (kenarlar) ve ilgili teknik kararları ilgili görevlerde an.
+- Sonda doğrulama maddeleri ver: yalnız bu fark için test edilebilir kabul kriterleri.
+- Çıktı doğrudan Markdown olsun (JSON değil). Türkçe yaz; teknik terimler İngilizce kalabilir.`;
+  const { context, ...changes } = delta;
+  const user = `PROJE: ${projectTitle}\nFARK: v${fromVersion} → v${toVersion}\n\nFARK (eklenen, değişen, kaldırılan; değişenlerde "before" eski, "after" yeni değerdir):\n${JSON.stringify(changes, null, 1)}\n\nBAĞLAM (hedef sürümdeki tüm düğümler; yalnız kimlik, tür, başlık; iş değildir):\n${JSON.stringify(context)}\n\nFark promptunu Markdown olarak üret.`;
+  return [
+    { role: "system", content: system },
+    { role: "user", content: user },
   ];
 }
 

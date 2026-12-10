@@ -13,6 +13,8 @@ export interface ProjectDto {
   currentVersionNumber: number;
   /** En güncel analizin hazırlık skoru (0-100); analiz yoksa null. */
   latestScore: number | null;
+  /** Sürüm başına olgunluk skoru (sürüm başına en güncel analiz), sürüm numarasına göre artan. */
+  scoreTrend: { version: number; score: number }[];
 }
 
 export interface VersionDto {
@@ -54,6 +56,8 @@ export interface PromptDto {
   projectId: string;
   versionId: string;
   versionNumber: number;
+  /** Yalnız fark promptunda (U-04): hangi sürümden hesaplandı. */
+  fromVersionNumber: number | null;
   format: PromptFormat;
   contentMarkdown: string;
   createdAt: string;

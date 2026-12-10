@@ -4,6 +4,7 @@ import { FolderKanban, GitBranch, Plus, Gauge } from "lucide-react";
 import type { ProjectDto } from "@/lib/dto";
 import { Button } from "./ui";
 import { formatDate } from "@/lib/client-api";
+import ScoreTrend from "./score-trend";
 
 interface Props {
   projects: ProjectDto[];
@@ -100,6 +101,12 @@ export default function Dashboard({ projects, onOpen, onNew }: Props) {
                   <div className="h-1.5 w-full overflow-hidden rounded-full bg-panel2">
                     <div className={`h-full rounded-full ${scoreBar(p.latestScore)}`} style={{ width: `${p.latestScore}%` }} />
                   </div>
+                  {p.scoreTrend.length >= 2 && (
+                    <div className="mt-2 flex items-center justify-between text-[10px] text-muted">
+                      <span>Trend (v{p.scoreTrend[0].version} → v{p.scoreTrend[p.scoreTrend.length - 1].version})</span>
+                      <ScoreTrend points={p.scoreTrend} width={110} height={28} />
+                    </div>
+                  )}
                 </div>
               )}
 

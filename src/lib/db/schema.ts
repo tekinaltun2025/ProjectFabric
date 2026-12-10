@@ -64,7 +64,8 @@ export const generatedPrompts = sqliteTable("generated_prompts", {
   id: text("id").primaryKey(),
   projectId: text("project_id").notNull(),
   versionId: text("version_id").notNull(),
-  format: text("format").notNull(), // master | phased | docs
+  fromVersionId: text("from_version_id"), // yalnız fark promptunda (delta): hangi sürümden hesaplandı
+  format: text("format").notNull(), // master | phased | docs | all | delta
   contentMarkdown: text("content_markdown").notNull(),
   createdAt: integer("created_at").notNull(),
 });

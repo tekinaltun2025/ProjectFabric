@@ -1,6 +1,7 @@
 "use client";
 
-import { Plus, Search, Trash2, GitBranch, Layers, FolderKanban, Undo2 } from "lucide-react";
+import { useRef } from "react";
+import { Plus, Search, Trash2, GitBranch, Layers, FolderKanban, Undo2, Download, Upload } from "lucide-react";
 import clsx from "clsx";
 import type { ProjectDto, VersionDto } from "@/lib/dto";
 import { diffCounts } from "@/lib/diff";
@@ -16,6 +17,8 @@ interface Props {
   onCloseProject: () => void;
   onNewProject: () => void;
   onDeleteProject: (id: string) => void;
+  onExportProject: (id: string) => void;
+  onImportProject: (file: File) => void;
   projectTitle: string | null;
   versions: VersionDto[];
   selectedVersion: number;
@@ -26,6 +29,7 @@ interface Props {
 }
 
 export default function Sidebar(p: Props) {
+  const fileRef = useRef<HTMLInputElement>(null);
   return (
     <aside className="flex w-72 shrink-0 flex-col border-r border-edge bg-panel">
       <div className="flex items-center gap-2 border-b border-edge px-4 py-3">
@@ -43,6 +47,20 @@ export default function Sidebar(p: Props) {
         <Button variant="primary" className="w-full" onClick={p.onNewProject}>
           <Plus className="h-4 w-4" /> Yeni Proje
         </Button>
+        <Button variant="subtle" className="w-full" onClick={() => fileRef.current?.click()} title="Daha önce dışa aktarılmış bir proje dosyasını yeni proje olarak ekler">
+          <Upload className="h-4 w-4" /> İçe aktar
+        </Button>
+        <input
+          ref={fileRef}
+          type="file"
+          accept=".json,application/json"
+          className="hidden"
+          onChange={(e) => {
+            const f = e.target.files?.[0];
+            e.target.value = "";
+            if (f) p.onImportProject(f);
+          }}
+        />
         <div className="relative">
           <Search className="absolute left-2.5 top-1/2 h-3.5 w-3.5 -translate-y-1/2 text-muted" />
           <Input
@@ -77,6 +95,16 @@ export default function Sidebar(p: Props) {
                   {proj.currentVersionNumber > 0 ? `v${proj.currentVersionNumber}` : "versiyon yok"} · {formatDate(proj.updatedAt)}
                 </p>
               </div>
+              <button
+                className="hidden shrink-0 items-center gap-1 text-[10px] text-muted hover:text-fg group-hover:flex cursor-pointer"
+                title="Projeyi (sürümler, analizler, öneriler, promptlar) JSON dosyası olarak indir"
+                onClick={(e) => {
+                  e.stopPropagation();
+                  p.onExportProject(proj.id);
+                }}
+              >
+                <Download className="h-3.5 w-3.5" /> Dışa aktar
+              </button>
               <button
                 className="hidden shrink-0 text-muted hover:text-removed group-hover:block cursor-pointer"
                 title="Projeyi sil"
