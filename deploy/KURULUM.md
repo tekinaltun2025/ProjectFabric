@@ -113,6 +113,20 @@ Ek kurulum komutu gerekmez; yeni tablolar ilk açılışta eklenir. Bilmen gerek
 - Her ajan ayrıca kurulu ve giriş yapılmış olmalı (Claude Code için bir kez `claude`). Ajan kendi hesabıyla çalışır; ücret ve kota o sağlayıcıya aittir.
 - Bellek sınırı `systemd-run --user --scope` ile uygulanır (varsayılan 8G). Servis kullanıcı oturumu dışında çalışıyorsa sarma başarısız olabilir; o durumda Ayarlar'dan bellek sınırını kapat.
 - Servis yeniden başlarken (SIGTERM) çalışan ajanın süreç grubu öldürülür; kayıt "yarıda kesildi" olur.
+- Yeni sütun ve tablo (`project_workspaces.model_profile_id`, `agent_model_profiles`) ilk açılışta eklemeli olarak eklenir; mevcut satırlar değişmez.
+- Ayarlar > "Kod ajanı" sekmesinden ajan seçilir, izin düzeyi ve sınırlar girilir. "Tüm izinleri atla" seçilince uyarı çıkar ve ayrıca onay kutusu ister.
+- Claude Code için üçüncü izin düzeyi "Dosya düzenle + izinli komutlar" vardır: Ayarlar'a komut önekleri satır satır yazılır (ör. derleme ve test komutları). Yazılan komutlar çalışma klasörü sınırı dışına da yazabilir; yalnız güvendiğin komutları ekle.
+
+## 9. Ücretsiz kodlama yolu (yerel ya da kendi adresin)
+
+Uygulama kendi kod ajanı getirmez. Bu yolun çalışması için senin tarafında şunlar gerekir (kurulumu sen yaparsın):
+
+1. **Özel model bağlantısı kabul eden bir ajan kurulu olmalı.** Şu an doğrulanmış olanlar: Aider ve "Özel komut". Claude Code, Codex CLI ve Gemini CLI bu bağlantıyı almaz (nedenleri Ayarlar > Kod ajanı sekmesinde, her ajanın altında yazar). OpenCode ve Cursor CLI henüz eklenmedi.
+2. **OpenAI uyumlu bir model sunucusu çalışıyor olmalı** (yerelde LM Studio ya da Ollama, ya da kendi adresin). Model **araç çağrısını (tool calling) desteklemeli**; desteklemiyorsa "Kodla" başlamaz ve neden gösterilir.
+3. Sunucu, `/models` ve `/chat/completions` uçlarını sunmalı; `http://localhost:1234/v1` (LM Studio) ve `http://localhost:11434/v1` (Ollama) varsayılan adreslerdir, değiştirilebilir.
+4. Ayarlar > Kod ajanı > "Kodlama modeli bağlantıları" bölümünden bağlantıyı ekle ve "Bağlantıyı test et" ile üç adımı (adres, model, araç çağrısı) doğrula. Sonra projenin "Kodla" sekmesinde ajan ve bağlantıyı seç.
+5. Yerel model bu bilgisayarın belleğini kullanır. Bu makinede iki ağır iş aynı anda çalışınca oturum çökmüştü: yerel modelle kodlama sürerken başka ağır iş çalıştırma. Ajan için bellek sınırı Ayarlar'dadır (varsayılan 8G).
+6. API anahtarı yalnız sunucuda saklanır; ajan sürecine yalnız seçili bağlantının anahtarı verilir. Adresi değiştirirsen anahtarı yeniden girmen gerekir.
 
 ## Geri dönüş
 
