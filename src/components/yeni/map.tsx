@@ -1,0 +1,179 @@
+"use client";
+
+import { useCallback, useEffect, useMemo, useRef } from "react";
+import { Background, BackgroundVariant, Handle, Position, ReactFlow, useEdgesState, useNodesState, type Edge, type NodeProps, type ReactFlowInstance } from "@xyflow/react";
+import "@xyflow/react/dist/style.css";
+import { Boxes, CheckCircle2, Circle, Database, Loader, Monitor, Plug, Puzzle, Scale, ShieldCheck } from "lucide-react";
+import clsx from "clsx";
+import type { VersionDto } from "@/lib/dto";
+import type { NodeType } from "@/lib/types";
+import type { DiffStatus } from "@/lib/diff";
+import { buildFlowLayout, type StudioFlowNode, type StudioNodeData } from "../flow-layout";
+import { themeById } from "@/lib/themes";
+import { useDesign } from "../design-provider";
+import { Badge, Spinner } from "./ui";
+import { STATUS_TEXT, TYPE_LABEL } from "./format";
+
+const TYPE_ICON: Record<NodeType, typeof Boxes> = { module: Boxes, feature: Puzzle, data_model: Database, integration: Plug, rule: Scale, screen: Monitor };
+const STATUS_ICON = { planned: Circle, in_progress: Loader, done: CheckCircle2, verified: ShieldCheck } as const;
+
+// Tasarım belgesi 6.4: kart 240 genişlik, en az 72 yükseklik. Yerleşim için sabit yükseklik kullanılır.
+const NODE_W = 240;
+const NODE_H = 104;
+
+const DIFF_VAR: Record<Exclude<DiffStatus, "unchanged">, string> = { added: "var(--color-added)", modified: "var(--color-modified)", removed: "var(--color-removed)" };
+
+function NodeCard({ data }: NodeProps) {
+  const { snode, status, isSelected, coding, broken } = data as unknown as StudioNodeData;
+  const Icon = TYPE_ICON[snode.type];
+  const StatusIcon = STATUS_ICON[snode.status];
+  const removed = status === "removed";
+  const ring = status === "unchanged" ? undefined : DIFF_VAR[status];
+  const statusLabel = removed ? "" : STATUS_TEXT[snode.status];
+  const badgeText = coding ? "Yazılıyor" : broken && !removed ? "Bozuldu" : status === "added" ? "Yeni" : status === "modified" ? "Değişti" : status === "removed" ? "Silinecek" : "";
+  const badge = !badgeText ? null : coding ? (
+    <Badge tone="accent" icon={<Spinner className="h-3 w-3" />}>{badgeText}</Badge>
+  ) : (
+    <Badge tone={badgeText === "Yeni" ? "added" : badgeText === "Değişti" ? "modified" : "removed"}>{badgeText}</Badge>
+  );
+  return (
+    <div
+      role="button"
+      tabIndex={0}
+      aria-label={[snode.title, TYPE_LABEL[snode.type], statusLabel, badgeText].filter(Boolean).join(", ")}
+      className={clsx("relative flex cursor-pointer flex-col overflow-hidden rounded-[14px] bg-panel py-2.5 pl-4 pr-3 text-fg", removed && "opacity-70")}
+      style={{
+        width: NODE_W,
+        height: NODE_H,
+        border: `${ring ? 2 : 1}px ${removed ? "dashed" : "solid"} ${ring ?? "var(--color-edge)"}`,
+        boxShadow: isSelected ? "0 0 0 2px var(--color-accent)" : undefined,
+      }}
+    >
+      <Handle type="target" position={Position.Left} style={{ opacity: 0, width: 6, height: 6 }} />
+      <span aria-hidden className="absolute inset-y-0 left-0 w-1" style={{ background: `var(--type-${snode.type.replace("_", "-")})` }} />
+      <div className="flex items-center gap-1.5 text-[13px] font-medium leading-[18px] text-muted">
+        <Icon aria-hidden className="h-3.5 w-3.5 shrink-0" />
+        <span className="truncate">{TYPE_LABEL[snode.type]}</span>
+        <span className="ml-auto shrink-0">{badge}</span>
+      </div>
+      <p className="mt-1 line-clamp-2 text-[15px] font-semibold leading-5">{snode.title}</p>
+      <div className="mt-auto flex items-center justify-end gap-1 text-[13px] font-medium leading-[18px] text-muted">
+        {!removed && (
+          <>
+            <StatusIcon aria-hidden className="h-3.5 w-3.5" />
+            {statusLabel}
+          </>
+        )}
+      </div>
+      <Handle type="source" position={Position.Right} style={{ opacity: 0, width: 6, height: 6 }} />
+    </div>
+  );
+}
+
+const nodeTypes = { studio: NodeCard };
+const PALETTE = { added: DIFF_VAR.added, modified: DIFF_VAR.modified, removed: DIFF_VAR.removed, hierarchy: "var(--color-edge-strong)", relation: "var(--color-edge-strong)" };
+
+interface Props {
+  version: VersionDto;
+  prevVersion: VersionDto | null;
+  selectedNodeId: string | null;
+  codingIds: string[];
+  brokenIds: string[];
+  /** Taslak gösteriliyorsa: başlangıç görünümü değişen düğümlere odaklanır. */
+  focusChanged?: boolean;
+  onSelectNode: (id: string) => void;
+}
+
+/** Yeni tasarımın haritası: yerleşim mantığı klasikle ortak (flow-layout.ts), kart yeniden çizilmiş. Yalnız harita görünür: gösterge, mini harita ve yakınlaştırma düğmesi yok. */
+export default function PlanMap(p: Props) {
+  const { theme } = useDesign();
+  const codingSet = useMemo(() => new Set(p.codingIds), [p.codingIds]);
+  const brokenSet = useMemo(() => new Set(p.brokenIds), [p.brokenIds]);
+  const layout = useMemo(
+    () => buildFlowLayout({ version: p.version, prevVersion: p.prevVersion, showRemoved: true, selectedNodeId: p.selectedNodeId, codingSet, brokenSet, nodeW: NODE_W, nodeH: NODE_H, palette: PALETTE, rankdir: "LR", nodesep: 20, ranksep: 72, fixedSize: true }),
+    [p.version, p.prevVersion, p.selectedNodeId, codingSet, brokenSet]
+  );
+  const [nodes, setNodes, onNodesChange] = useNodesState<StudioFlowNode>(layout.nodes);
+  const [edges, setEdges, onEdgesChange] = useEdgesState<Edge>(layout.edges);
+  useEffect(() => {
+    setNodes(layout.nodes);
+    setEdges(layout.edges);
+  }, [layout, setNodes, setEdges]);
+
+  // Başlangıç görünümü: harita ekrana okunur boyda (en az %60) sığıyorsa ortalanır; sığmıyorsa %80 yakınlıkta sol üstten başlar.
+  const wrap = useRef<HTMLDivElement>(null);
+  const initView = useCallback(
+    (rf: ReactFlowInstance<StudioFlowNode, Edge>) => {
+      const box = wrap.current?.getBoundingClientRect();
+      if (!box || layout.nodes.length === 0) return;
+      let minX = Infinity, minY = Infinity, maxX = -Infinity, maxY = -Infinity;
+      for (const n of layout.nodes) {
+        minX = Math.min(minX, n.position.x);
+        minY = Math.min(minY, n.position.y);
+        maxX = Math.max(maxX, n.position.x + NODE_W);
+        maxY = Math.max(maxY, n.position.y + NODE_H);
+      }
+      const pad = 32;
+      const changed = p.focusChanged ? layout.nodes.filter((n) => n.data.status === "added" || n.data.status === "modified") : [];
+      if (changed.length > 0) {
+        // Taslakta eklenen ya da değişen ilk düğümü ekranın ortasına getir (harita büyükse görünmeyebilir).
+        const first = changed.reduce((a, b) => (b.position.y < a.position.y ? b : a));
+        const zoom = 0.8;
+        rf.setViewport({ zoom, x: box.width / 2 - (first.position.x + NODE_W / 2) * zoom, y: box.height / 2 - (first.position.y + NODE_H / 2) * zoom });
+        return;
+      }
+      const w = maxX - minX;
+      const h = maxY - minY;
+      const fit = Math.min((box.width - 2 * pad) / w, (box.height - 2 * pad) / h);
+      if (fit >= 0.6) {
+        const zoom = Math.min(fit, 1);
+        rf.setViewport({ zoom, x: (box.width - w * zoom) / 2 - minX * zoom, y: (box.height - h * zoom) / 2 - minY * zoom });
+      } else {
+        // Sığmıyor: en az iki sütun (kök + çocukları) görünsün; geniş ekranda %80, telefonda ~%60.
+        // Kök kartı sütunun ortasında kalıyor ve ilk bakışta boş görünüyor; bu yüzden kökün çocuklarının sütunu sol üste hizalanır.
+        const zoom = Math.min(0.8, Math.max(0.4, (box.width - 2 * pad) / (2 * NODE_W + 72)));
+        const rest = layout.nodes.filter((n) => n.data.snode.parentId);
+        const ax = rest.length > 0 ? Math.min(...rest.map((n) => n.position.x)) : minX;
+        const ay = rest.length > 0 ? Math.min(...rest.map((n) => n.position.y)) : minY;
+        rf.setViewport({ zoom, x: pad - ax * zoom, y: pad - ay * zoom });
+      }
+    },
+    [layout, p.focusChanged]
+  );
+
+  const onSelect = p.onSelectNode;
+  return (
+    <div ref={wrap} className="h-full w-full" data-testid="plan-map">
+      <ReactFlow
+        key={p.version.id}
+        nodes={nodes}
+        edges={edges}
+        onNodesChange={onNodesChange}
+        onEdgesChange={onEdgesChange}
+        nodeTypes={nodeTypes}
+        onInit={initView}
+        panOnScroll
+        zoomOnDoubleClick={false}
+        minZoom={0.15}
+        maxZoom={1.75}
+        proOptions={{ hideAttribution: true }}
+        nodesFocusable={false}
+        edgesFocusable={false}
+        onNodeClick={(_, node) => onSelect(node.id)}
+        nodesDraggable
+        nodesConnectable={false}
+        elementsSelectable
+        onKeyDownCapture={(e) => {
+          // Klavye: odaktaki kartta Enter / Boşluk düğmeyi seçer (kart role="button").
+          const el = (e.target as HTMLElement).closest(".react-flow__node");
+          if (el && (e.key === "Enter" || e.key === " ")) {
+            e.preventDefault();
+            onSelect(el.getAttribute("data-id") ?? "");
+          }
+        }}
+      >
+        <Background variant={BackgroundVariant.Dots} gap={22} size={1.4} color={themeById(theme).tokens.edge} />
+      </ReactFlow>
+    </div>
+  );
+}

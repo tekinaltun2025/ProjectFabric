@@ -1,0 +1,26 @@
+import { diffCounts, type ProjectDiff } from "@/lib/diff";
+
+const DATIVE_UNITS = ["'a", "'e", "'ye", "'e", "'e", "'e", "'ya", "'ye", "'e", "'a"]; // 0..9: sıfır'a, bir'e, iki'ye, üç'e, dört'e, beş'e, altı'ya, yedi'ye, sekiz'e, dokuz'a
+const DATIVE_TENS = ["", "'a", "'ye", "'a", "'a", "'ye", "'a", "'e", "'e", "'a"]; // 10: on'a, 20: yirmi'ye, 30: otuz'a ...
+
+/** "Sürüm 12'ye": sayının okunuşuna göre yönelme eki. */
+export function dative(n: number): string {
+  const d = n % 10;
+  if (d !== 0) return `${n}${DATIVE_UNITS[d]}`;
+  const t = Math.floor(n / 10) % 10;
+  return `${n}${t === 0 ? "'e" : DATIVE_TENS[t]}`;
+}
+
+/** "3 yeni, 1 değişti" (yazı dili: Bölüm 5). Silinecek varsa "2 silinecek" eklenir. Hiç fark yoksa "Değişiklik yok". */
+export function diffSummary(diff: ProjectDiff): string {
+  const c = diffCounts(diff);
+  const parts: string[] = [];
+  if (c.added > 0) parts.push(`${c.added} yeni`);
+  if (c.modified > 0) parts.push(`${c.modified} değişti`);
+  if (c.removed > 0) parts.push(`${c.removed} silinecek`);
+  return parts.length > 0 ? parts.join(", ") : "Değişiklik yok";
+}
+
+export const TYPE_LABEL = { module: "Modül", feature: "Özellik", screen: "Ekran", data_model: "Veri", integration: "Entegrasyon", rule: "Kural" } as const;
+export const STATUS_TEXT = { planned: "Planlandı", in_progress: "Yapılıyor", done: "Yapıldı", verified: "Doğrulandı" } as const;
+export const PRIORITY_TEXT = { low: "Düşük", medium: "Orta", high: "Yüksek" } as const;
