@@ -56,6 +56,15 @@ An AI-powered studio where you grow your ideas piece by piece over time and inst
 - **Test phase:** Set a test command (and optionally a JUnit XML path). After the agent finishes the app runs the tests itself; the result comes only from the exit code. On failure it starts up to 3 fix rounds (adjustable). A node becomes **Doğrulandı** (verified) only if the tests passed, the node has at least one criterion and all its manual checks are ticked; otherwise it stays "done" and the reason is shown. Later failing tests mark verified nodes as "bozuldu" (broken).
 - **Backup & safe shutdown:** `npm run db:backup` plus a daily `systemd --user` timer. On SIGTERM/SIGINT the server stops the running agent, folds the WAL file into the database and exits within 3 seconds, even with open live streams.
 
+### Appearance (two designs, twelve themes)
+
+The sidebar's **Görünüm** page switches the whole interface between two designs and picks a colour theme. The choice applies instantly, is remembered in this browser (`localStorage`) and is applied before the first paint, so there is no colour flash.
+
+- **Yeni (new, default):** one task per screen. A section list on the left (Plan, Geçmiş, Analiz, Öneriler, Prompt, Kodla; bottom tab bar on phones), a map that fills the screen with an always-visible idea box, a drawer for node details, single-column reading pages (left-aligned, 760 px at most), a four-step **Kodla** page (folder, agent, run, result) and a full **Ayarlar** page. Body text is 16 px; nothing is smaller than 13 px. Map navigation buttons (zoom in, zoom out, show all) sit at the bottom right.
+- **Klasik (classic):** the previous interface, unchanged. A small **Görünüm** button in its top bar leads back.
+- **Themes (new design only):** Kâğıt (default), Gece, Okyanus Derinliği, Gün Batımı, Orman, Modern Sade, Altın Saat, Kutup Ayazı, Çöl Gülü, Teknoloji, Botanik Bahçe, Gece Yarısı Galaksisi. A theme is one data object in `src/lib/themes.ts`; `npm test` checks every theme against WCAG contrast rules (`scripts/test-themes.ts`). The coding output area is dark in every theme.
+- Both designs share the same state and action code (`src/components/use-studio.ts`, `use-code-panel.ts`, `use-llm-settings.ts`, `use-agent-settings.ts`); the new screens live in `src/components/yeni/`.
+
 ### Tech Stack
 
 Next.js 15 (App Router) · React 19 · TypeScript · Tailwind CSS 4 · Radix UI · React Flow (`@xyflow/react`) + Dagre · SQLite (`better-sqlite3`) + Drizzle ORM · Auth.js (NextAuth v5) · Zod
@@ -211,6 +220,15 @@ Fikirlerinizi zaman içinde parça parça büyütebildiğiniz, her eklemede proj
 - **Ücretsiz kodlama yolu:** Özel model kabul eden ajanlar (Aider, özel komut) için yerel ya da kendi adresinizdeki OpenAI uyumlu bir bağlantı (LM Studio, Ollama) ekleyebilirsiniz. Modelin araç çağırmayı (tool calling) desteklemesi gerekir; bağlantı testi bunu denetler.
 - **Test aşaması:** Bir test komutu (isteğe bağlı JUnit XML yolu) tanımlarsınız. Ajan bitince uygulama testleri kendisi çalıştırır; sonuç yalnız çıkış kodundan alınır. Testler kalırsa en çok 3 (ayarlanabilir) düzeltme turu başlar. Bir düğüm **Doğrulandı** olması için testlerin geçmesi, düğümün en az bir ölçütü olması ve elle test maddelerinin hepsinin işaretli olması gerekir; aksi hâlde "Tamamlandı" kalır ve nedeni gösterilir. Sonradan kalan testler doğrulanmış düğümleri "bozuldu" diye işaretler.
 - **Yedekleme ve güvenli kapanış:** `npm run db:backup` ve günlük `systemd --user` zamanlayıcısı. SIGTERM/SIGINT gelince sunucu çalışan ajanı durdurur, WAL dosyasını veritabanına işler ve açık canlı akışlar olsa bile 3 saniye içinde çıkar.
+
+### Görünüm (iki tasarım, on iki tema)
+
+Kenar çubuğundaki **Görünüm** sayfası arayüzü iki tasarım arasında değiştirir ve renk temasını seçtirir. Seçim anında uygulanır, bu tarayıcıda (`localStorage`) hatırlanır ve ilk boyamadan önce uygulanır; renk parlaması olmaz.
+
+- **Yeni (varsayılan):** tek seferde tek iş. Solda bölüm listesi (Plan, Geçmiş, Analiz, Öneriler, Prompt, Kodla; telefonda alt sekme çubuğu), tüm ekranı kaplayan harita ve hep görünen fikir kutusu, düğüm ayrıntısı için çekmece, tek sütunlu okuma sayfaları (sola hizalı, en çok 760 px), dört adımlı **Kodla** sayfası (klasör, usta, çalıştır, sonuç) ve tam sayfa **Ayarlar**. Gövde yazısı 16 px; hiçbir yazı 13 pikselden küçük değil. Harita gezinmesi için sağ altta üç düğme var (yakınlaştır, uzaklaştır, tümünü göster).
+- **Klasik:** önceki arayüz, aynen. Üst çubuğundaki küçük **Görünüm** düğmesi geri dönüş yolunu verir.
+- **Temalar (yalnız yeni tasarım):** Kâğıt (varsayılan), Gece, Okyanus Derinliği, Gün Batımı, Orman, Modern Sade, Altın Saat, Kutup Ayazı, Çöl Gülü, Teknoloji, Botanik Bahçe, Gece Yarısı Galaksisi. Tema, `src/lib/themes.ts` içinde tek bir veri nesnesidir; `npm test` her temayı WCAG kontrast kurallarına karşı denetler (`scripts/test-themes.ts`). Kodlama çıktı alanı her temada koyudur.
+- İki tasarım aynı durum ve eylem mantığını paylaşır (`src/components/use-studio.ts`, `use-code-panel.ts`, `use-llm-settings.ts`, `use-agent-settings.ts`); yeni ekranlar `src/components/yeni/` altındadır.
 
 ### Teknoloji
 

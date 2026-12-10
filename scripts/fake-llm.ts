@@ -101,12 +101,32 @@ function validContent(body: unknown, scenario: Scenario, served: number): string
     return JSON.stringify({ done: true, questions: [] });
   }
   if (sys.includes('"scores"')) {
+    // FAKE_LLM_RICH=1 (yalnız elle arayüz denemesi için): gerçekçi uzunlukta bir rapor; testler varsayılan kısa raporu görür.
+    if (process.env.FAKE_LLM_RICH) {
+      return JSON.stringify({
+        strengths: ["Plan modüllere temiz bölünmüş; her modülün sorumluluğu belli."],
+        gaps: ["Kullanıcı girişi ve parola kurtarma akışı tanımsız.", "Hata durumunda kullanıcıya ne gösterileceği yazılmamış."],
+        contradictions: ["Çevrimdışı çalışma hedefi ile bulut eşitleme gereksinimi birbiriyle çelişiyor."],
+        risks: ["Tek kişilik ekip için kapsam geniş; ilk sürümde en çok iki modülle başlamak gerekir."],
+        scores: { scope: 72, architectureClarity: 64, feasibility: 58, overall: 65 },
+      });
+    }
     return JSON.stringify({
       strengths: ["a"], gaps: [], contradictions: [], risks: [],
       scores: { scope: 50, architectureClarity: 50, feasibility: 50, overall: 50 },
     });
   }
   if (sys.includes('"suggestions"')) {
+    if (process.env.FAKE_LLM_RICH) {
+      return JSON.stringify({
+        suggestions: [
+          { category: "feature", title: "Bildirim merkezi", description: "Kullanıcıya önemli olayları tek yerden gösteren bir bildirim listesi.", impact: "Önemli olaylar kaçmaz." },
+          { category: "architecture", title: "Ortak hata sınıfı", description: "Tüm modüllerin aynı hata biçimini kullanması için küçük bir ortak katman.", impact: "Hata iletileri tutarlı olur." },
+          { category: "ux", title: "Boş durum iletileri", description: "Liste boşken kullanıcıya ne yapacağını söyleyen kısa iletiler.", impact: "İlk kullanım kolaylaşır." },
+          { category: "quick_win", title: "Klavye kısayolları", description: "Sık işlemler için üç dört kısayol.", impact: "" },
+        ],
+      });
+    }
     return JSON.stringify({ suggestions: [{ category: "quick_win", title: "Sahte öneri", description: "Sahte açıklama", impact: "" }] });
   }
   return "# Sahte prompt\n\nTest çıktısı.";
