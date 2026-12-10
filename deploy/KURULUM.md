@@ -1,85 +1,145 @@
 # Canlıya geçiş kılavuzu
 
-Bu dosya, kod tarafında hazırlanan ama canlı ortama henüz uygulanmamış adımları sırasıyla listeler.
-Komutlar canlı klasörde çalıştırılır. Her adımdan sonra bir sonrakine geç; sırayı değiştirme.
+Bu kılavuz, geliştirme klasöründe (`proje-evrim-studyo-v2`) hazırlanan yeni sürümü canlı uygulamaya (`proje-evrim-studyo`, port 3000) geçirmenin tek ve sıralı yoludur. Hiçbir adım otomatik yapılmadı; hepsini sen yazarak çalıştırırsın.
+
+Nasıl kullanılır:
+
+- Adımları **sırayla** yap. Sırayı değiştirme, adım atlama.
+- Her adımda "Yaz" altındaki komutları terminale yapıştır (yapıştırma: `Ctrl+Shift+V`) ve `Enter`'a bas. "Görmelisin" altındaki şeyi görmüyorsan **dur**, sonraki adıma geçme; çıktıyı bana göster.
+- Bir adım hata verirse bir sonrakine geçme. En alttaki "Geri dönüş" bölümü her zaman elinin altında olsun.
+- Parola ve anahtarları sohbete yazma; yalnız terminalin sorduğu yere yaz.
+
+Bu işlem canlı uygulamayı birkaç dakika kapatır (adım 5). Veritabanı yalnız eklemeli değişir: yeni tablolar ve yeni sütunlar eklenir, mevcut projelerin (MinikAsker, Diji Projesi, Kira Takip Platformu) sürüm satırlarına dokunulmaz. Yine de adım 2'de yedek alınır.
+
+## 0. Terminali aç ve canlı klasöre gir
+
+Yaz:
 
 ```bash
 cd ~/projects/proje-evrim-studyo
 ```
 
-## 0. Yeni kodu al
+Görmelisin: komut satırının başında klasör adı değişir (`proje-evrim-studyo`). Hata yok.
 
-Geliştirme dalı `proje-evrim-studyo-v2` klasöründe, yerel depoda duruyor. `git push` gerekmez; o klasörden yerel olarak çekilir:
+## 1. Yeni kodu al
+
+Yaz (satırları sırayla, tek tek):
 
 ```bash
-git status --short                      # boş olmalı (yerel değişiklik yok)
-git rev-parse HEAD > /tmp/onceki-commit.txt   # geri dönüş için sakla
+git status --short
+```
+
+Görmelisin: **hiçbir şey** (boş çıktı). Bir şey listelenirse dur: canlı klasörde elle değişiklik var demektir.
+
+```bash
+git rev-parse HEAD > ~/onceki-commit.txt
+cat ~/onceki-commit.txt
+```
+
+Görmelisin: 40 karakterlik bir kod. Bu, geri dönüş için saklanan eski sürümdür; dosyayı silme.
+
+```bash
 git fetch ~/projects/proje-evrim-studyo-v2 gelistirme-v2
 git merge --ff-only FETCH_HEAD
 git log --oneline -3
 ```
 
-`--ff-only` hata verirse dur ve kullanıcıya haber ver (canlı dal ayrışmış demektir).
+Görmelisin: son komut en üstte yeni commit iletilerini gösterir. `git merge --ff-only` "fatal" ya da "Not possible to fast-forward" derse dur: canlı dal ayrışmış.
 
-## 1. Yedek al
+## 2. Yedek al
 
-Yeni kod yedek betiğini getirdi. Şema değişmeden (yeni tablo ekleyen kod ilk açılışta çalışır) önce yedek al ve dosyayı kontrol et:
+Yaz:
 
 ```bash
 npm run db:backup
 ls -l ~/.proje-evrim/backups/
 ```
 
-Çıktıda "Yedek alındı: … (3 proje, … sürüm)" görmelisin.
+Görmelisin: `Yedek alındı: … (3 proje, … sürüm)` satırı ve yedek klasöründe bugünün tarihli yeni bir `studio-….db` dosyası. Bu dosya olmadan sonraki adıma geçme.
 
-## 2. Derle
+## 3. Derle
+
+Yaz:
 
 ```bash
 npm run build
 ```
 
-Dikkat: bu adımla 4. adım arasında canlı servis eski derlemeyi (ya da yarım yazılmış `.next` klasörünü) sunmaya devam eder; arayı kısa tut ve 3. adımı hazırlıklı yap.
+Görmelisin: uzun bir çıktı; sonunda sayfa listesi ve `ƒ Middleware`, `(Dynamic) server-rendered on demand` satırları. Kırmızı `Error` yok. Bu sırada canlı uygulama eski derlemeyi sunmaya devam eder; sonraki adımları hemen yap.
 
-## 3. Giriş parolası (G-02)
+## 4. Giriş ayarları (G-02)
 
-`.env.local` içinde `AUTH_SECRET` değişkeni olmalı (yoksa ekle):
+Uygulama artık her yerde giriş ister (bu bilgisayar dahil). İki şey gerekir: gizli anahtar ve parola.
+
+Önce gizli anahtarın tanımlı olup olmadığına bak:
 
 ```bash
-grep -c '^AUTH_SECRET=' .env.local   # 1 çıkmalı
-# 0 ise:
+grep -c '^AUTH_SECRET=' .env.local
+```
+
+Görmelisin: `1`. `0` çıkarsa anahtarı ekle (tek satır):
+
+```bash
 echo "AUTH_SECRET=$(openssl rand -base64 32)" >> .env.local
 ```
 
-Parolayı belirle (terminal parolayı iki kez sorar, ekrana yazmaz). Bunu servisi yeniden başlatmadan YAPMALISIN; parola yoksa kimse giriş yapamaz:
+Sonra parolayı belirle. **Bunu servisi yeniden başlatmadan yap**; parola yoksa kimse giriş yapamaz:
 
 ```bash
 npm run auth:set-password
 ```
 
-Parola özeti veritabanında `auth_credentials` tablosuna yazılır. Parolayı değiştirmek için aynı komutu yeniden çalıştır; servisi yeniden başlatmak gerekmez, ama açık oturumlar sürer (hepsini düşürmek için `AUTH_SECRET` değerini değiştirip servisi yeniden başlat).
+Görmelisin: terminal parolayı sorar. Yazarken ekranda **hiçbir şey görünmez**, bu normal. Parolayı yaz, `Enter`, aynı parolayı tekrar yaz, `Enter`. Sonunda `Parola güncellendi.` çıkar. Parolayı sonradan değiştirmek için aynı komutu yeniden çalıştır; servisi yeniden başlatmak gerekmez.
 
-İsteğe bağlı Google girişi: `GOOGLE_CLIENT_ID`, `GOOGLE_CLIENT_SECRET` ve `AUTH_GOOGLE_ALLOWED_EMAILS=ben@ornek.com` (virgülle ayrılmış liste) tanımlıysa ve o adreslerden biriyle giriliyorsa kabul edilir. Liste yoksa Google girişi reddedilir.
+Parola özeti veritabanında `auth_credentials` tablosunda durur. Açık oturumların hepsini birden düşürmek istersen `.env.local` içindeki `AUTH_SECRET` değerini değiştirip servisi yeniden başlat.
 
-## 4. Servisi yeniden başlat ve doğrula
+İsteğe bağlı Google girişi: `.env.local` içinde `GOOGLE_CLIENT_ID`, `GOOGLE_CLIENT_SECRET` ve `AUTH_GOOGLE_ALLOWED_EMAILS=ben@ornek.com` (birden fazlaysa virgülle) tanımlıysa o adreslerle giriş kabul edilir. Liste yoksa Google girişi reddedilir. Google, yönlendirme adresi olarak düz IP ve `http` kabul etmez; telefondan `http://192.168.x.x:3000` ile açınca Google girişi çalışmaz, yerel parola çalışır.
+
+Tüm ortam değişkenleri ve açıklamaları `.env.example` dosyasındadır; hiçbiri zorunlu değil (yalnız `AUTH_SECRET` gerekir).
+
+## 5. Servisi yeniden başlat ve doğrula
+
+Yaz:
 
 ```bash
 systemctl --user restart proje-evrim.service
 systemctl --user is-active proje-evrim.service
-curl -s -o /dev/null -w '%{http_code}\n' http://localhost:3000/api/projects   # 401 (oturumsuz, localhost dahil)
-curl -s -o /dev/null -w '%{http_code}\n' http://localhost:3000/giris          # 200
+```
+
+Görmelisin: `active`. Servisin durması artık uzun sürmemeli (en geç birkaç saniye; aşağıdaki "Servis durdurma" notuna bak).
+
+```bash
+curl -s -o /dev/null -w '%{http_code}\n' http://localhost:3000/api/projects
+curl -s -o /dev/null -w '%{http_code}\n' http://localhost:3000/giris
+```
+
+Görmelisin: ilki `401` (oturumsuz istek reddedilir), ikincisi `200` (giriş sayfası açılır).
+
+```bash
 tail -n 30 ~/.proje-evrim/app.log
 ```
 
-Tarayıcıdan `http://localhost:3000` aç, parolayla gir, 3 projenin (MinikAsker, Diji Projesi, Kira Takip Platformu) göründüğünü doğrula.
+Görmelisin: `Ready in …` benzeri bir satır; kırmızı hata satırı yok.
 
-### Çekirdek döngü değişiklikleri (Faz 2): ek adım gerekmez
+Tarayıcıdan `http://localhost:3000` aç. Giriş sayfasında parolanı yaz. Proje listesinde **MinikAsker, Diji Projesi ve Kira Takip Platformu** görünmeli. Görünmüyorsa dur ve "Geri dönüş"e bak.
 
-- İlk açılışta `pending_versions` tablosu kendiliği oluşur (yalnız ekleme; mevcut satırlara dokunulmaz).
-- Davranış değişti: ekleme artık doğrudan sürüm yazmaz. "Ekleme Tamam" ve "Toplu Önerileri Uygula" önce TASLAK üretir; harita farkı gösterir, sağ üstte "Kabul et" / "Reddet" çıkar. Modelin silme önerileri varsayılan olarak uygulanmaz (onay kutusu). Sürüm listesinde seçili eski sürümde "Bu sürüme dön" görünür.
-- İsteğe bağlı ortam değişkeni: `LLM_RETRY_BASE_MS` (geçici LLM hatasında ilk bekleme, varsayılan 1000 ms; her denemede ikiye katlanır, en fazla 3 deneme).
-- Geri dönüşte eski kod `pending_versions` tablosunu yok sayar; bekleyen taslak varsa kaybolur, sürümlere dokunulmaz.
+### Servis durdurma (TimeoutStopSec)
 
-## 5. Yedek zamanlayıcısını kur (G-04)
+Servis durdurulurken (SIGTERM ya da SIGINT) uygulama sırayla şunları yapar: çalışan ajanı/testi öldürür (kayıt "yarıda kesildi" olur), WAL dosyasını ana veritabanına işler ve **en geç 3 saniyede çıkar**; açık canlı akış ya da yarım kalmış bir istek olsa bile. Eski sürümde açık bağlantı süreci asılı bırakıyor, `systemctl restart` uzun sürüp sonunda zorla öldürülüyordu.
+
+Önerilen: unit dosyasına `TimeoutStopSec=10` ekle (varsayılan 90 sn). Uygulama zaten 3 sn içinde çıkar; takılma olursa 10 sn sonra sistem süreci zorla öldürür. Unit dosyası bu depoda değil: `~/.config/systemd/user/proje-evrim.service` içinde `[Service]` bölümüne bir satır olarak ekle, sonra:
+
+```bash
+systemctl --user daemon-reload
+```
+
+Bu değişiklik zorunlu değil; yalnız olası bir takılmayı 90 sn yerine 10 sn'ye indirir. Eklemeden de uygulama 3 sn içinde kapanır.
+
+## 6. Yedek zamanlayıcısını kur (G-04)
+
+Günde bir otomatik yedek alır; bilgisayar kapalıyken kaçan yedek açılışta alınır.
+
+Yaz:
 
 ```bash
 mkdir -p ~/.config/systemd/user
@@ -89,9 +149,13 @@ systemctl --user enable --now proje-evrim-backup.timer
 systemctl --user list-timers proje-evrim-backup.timer
 ```
 
-Hedef klasörü ya da saklama süresini değiştirmek için `.service` dosyasındaki `Environment=STUDIO_BACKUP_DIR=...` ve `STUDIO_BACKUP_KEEP_DAYS=...` satırlarının başındaki `#` işaretini kaldır, sonra `daemon-reload` yap.
+Görmelisin: son komutta `proje-evrim-backup.timer` satırı ve bir sonraki çalışma zamanı (NEXT sütunu dolu).
 
-## 6. Dosya izinleri (G-07)
+Hedef klasör ve saklama süresi varsayılan olarak `~/.proje-evrim/backups/` ve 14 gündür. Değiştirmek için `~/.config/systemd/user/proje-evrim-backup.service` içinde `Environment=STUDIO_BACKUP_DIR=...` ve `STUDIO_BACKUP_KEEP_DAYS=...` satırlarının başındaki `#` işaretini kaldırıp değeri yaz, sonra `systemctl --user daemon-reload` çalıştır.
+
+## 7. Dosya izinleri (G-07)
+
+Gizli dosyaları yalnız senin okuyabilmen için:
 
 ```bash
 chmod 600 .env.local
@@ -100,69 +164,86 @@ chmod 600 data/studio.db*
 stat -c '%a %n' .env.local data data/studio.db*
 ```
 
-## 7. Ağ güvenliği notu (G-02)
+Görmelisin: `.env.local` için `600`, `data` için `700`, `studio.db` (ve varsa `-wal`, `-shm`) için `600`.
 
-Yerel ağda düz `http` ile parola ve oturum çerezi şifresiz gider. Telefondan ya da başka cihazdan erişimde Tailscale adresini kullan (bağlantı uçtan uca şifreli). İstenirse `tailscale serve` ile HTTPS eklenebilir; bu ayrı bir karar.
+## 8. Ağ güvenliği (G-02)
 
-## 8. Kod ajanı ("Kodla") notları (Faz 4)
+Yerel ağda düz `http` ile parola ve oturum çerezi şifresiz gider. Telefondan ya da başka cihazdan erişirken Tailscale adresini kullan (bağlantı uçtan uca şifreli). İstenirse `tailscale serve` ile HTTPS eklenebilir; bu ayrı bir karar, şimdilik yapılmadı.
 
-Ek kurulum komutu gerekmez; yeni tablolar ilk açılışta eklenir. Bilmen gerekenler:
+## 9. Yeni özellikler hakkında bilmen gerekenler
 
-- Çalıştırma kayıtları `~/.proje-evrim/runs/` altına yazılır (klasör otomatik, izin 700). Başka yer için unit dosyasına `Environment=STUDIO_RUNS_DIR=/yol` ekle.
-- Servisin `PATH`'i dardır (`~/.local/bin:/usr/local/bin:/usr/bin:/bin`). Ajan başka yere kuruluysa (ör. npm genel klasörü) Ayarlar'da komutun TAM yolunu gir.
-- Her ajan ayrıca kurulu ve giriş yapılmış olmalı (Claude Code için bir kez `claude`). Ajan kendi hesabıyla çalışır; ücret ve kota o sağlayıcıya aittir.
+Bunlar için ek kurulum komutu yoktur; yeni tablolar ve sütunlar ilk açılışta kendiliğinden eklenir.
+
+**Taslak ve önizleme (Faz 2).** Ekleme artık doğrudan sürüm yazmaz. "Ekleme Tamam" ve "Toplu Önerileri Uygula" önce bir TASLAK üretir; harita farkı gösterir, sağ üstte "Kabul et" / "Reddet" çıkar. Modelin silme önerileri varsayılan olarak uygulanmaz (onay kutusu). Eski sürümde "Bu sürüme dön" görünür. Geçici LLM hatasında (429 / 5xx) bekleme süresi `LLM_RETRY_BASE_MS` ile ayarlanır (varsayılan 1000 ms, her denemede ikiye katlanır, en fazla 3 deneme).
+
+**Kabul ölçütleri (Faz 5).** Model yeni özellik, kural ve ekran düğümlerine en az 2 ölçüt ekler. Eksik bırakırsa tek bir onarım turu yapılır; sonra düğüm ölçütsüz kabul edilir ve detayında "Ölçüt yok" yazar. Eski sürümlerde ölçüt alanı yoktur; boş sayılır.
+
+**Kod ajanı "Kodla" (Faz 4).**
+
+- Çalıştırma kayıtları `~/.proje-evrim/runs/` altına yazılır (klasör otomatik oluşur, izin 700). Başka yer için unit dosyasına `Environment=STUDIO_RUNS_DIR=/yol` ekle.
+- Servisin `PATH`'i dardır (`~/.local/bin:/usr/local/bin:/usr/bin:/bin`). Ajan başka yere kuruluysa (örneğin npm genel klasörü) Ayarlar'da komutun TAM yolunu yaz.
+- Her ajan ayrıca kurulu ve giriş yapılmış olmalı (Claude Code için bir kez terminalde `claude`). Ajan kendi hesabıyla çalışır; ücret ve kota o sağlayıcıya aittir.
 - Bellek sınırı `systemd-run --user --scope` ile uygulanır (varsayılan 8G). Servis kullanıcı oturumu dışında çalışıyorsa sarma başarısız olabilir; o durumda Ayarlar'dan bellek sınırını kapat.
-- Servis durdurulurken (SIGTERM ya da SIGINT) sırayla: çalışan ajan/test süreç grubu öldürülür, kayıt "yarıda kesildi" olur, WAL dosyası ana veritabanına işlenir; süreç en geç 3 sn içinde çıkar (açık canlı akış ya da yarım kalmış istek olsa bile). Önceki sürümde açık bağlantı süreci asılı bırakıyor, `systemctl restart` uzun sürüp sonunda SIGKILL ile bitiyordu.
-- Unit dosyasına `TimeoutStopSec=10` yazman önerilir (varsayılan 90 sn; uygulama zaten 3 sn içinde çıkar, takılma olursa 10 sn sonra SIGKILL gelir). Unit dosyası bu depoda değil; `~/.config/systemd/user/proje-evrim.service` içine `[Service]` bölümüne ekle, sonra `systemctl --user daemon-reload`.
-- Yeni sütun ve tablo (`project_workspaces.model_profile_id`, `agent_model_profiles`) ilk açılışta eklemeli olarak eklenir; mevcut satırlar değişmez.
-- Ayarlar > "Kod ajanı" sekmesinden ajan seçilir, izin düzeyi ve sınırlar girilir. "Tüm izinleri atla" seçilince uyarı çıkar ve ayrıca onay kutusu ister.
-- Claude Code için üçüncü izin düzeyi "Dosya düzenle + izinli komutlar" vardır: Ayarlar'a komut önekleri satır satır yazılır (ör. derleme ve test komutları). Yazılan komutlar çalışma klasörü sınırı dışına da yazabilir; yalnız güvendiğin komutları ekle.
+- Ayarlar > "Kod ajanı" sekmesinden ajan seçilir, izin düzeyi ve sınırlar girilir. "Tüm izinleri atla" seçilince uyarı çıkar ve ayrıca onay kutusu ister. Claude Code için "Dosya düzenle + izinli komutlar" düzeyinde komut önekleri satır satır yazılır; yazılan komutlar çalışma klasörü dışına da yazabilir, yalnız güvendiklerini ekle.
+- Servis durdurulurken çalışan ajanın süreç grubu öldürülür; kayıt "yarıda kesildi" olur (adım 5'teki "Servis durdurma").
+- Yeni tablo ve sütunlar (`project_workspaces.model_profile_id`, `agent_model_profiles` vb.) eklemelidir; mevcut satırlar değişmez.
 
-## 9. Ücretsiz kodlama yolu (yerel ya da kendi adresin)
+**Ücretsiz kodlama yolu (yerel ya da kendi adresin).** Uygulama kendi kod ajanını getirmez; senin tarafında şunlar gerekir:
 
-Uygulama kendi kod ajanı getirmez. Bu yolun çalışması için senin tarafında şunlar gerekir (kurulumu sen yaparsın):
-
-1. **Özel model bağlantısı kabul eden bir ajan kurulu olmalı.** Şu an doğrulanmış olanlar: Aider ve "Özel komut". Claude Code, Codex CLI ve Gemini CLI bu bağlantıyı almaz (nedenleri Ayarlar > Kod ajanı sekmesinde, her ajanın altında yazar). OpenCode ve Cursor CLI henüz eklenmedi.
-2. **OpenAI uyumlu bir model sunucusu çalışıyor olmalı** (yerelde LM Studio ya da Ollama, ya da kendi adresin). Model **araç çağrısını (tool calling) desteklemeli**; desteklemiyorsa "Kodla" başlamaz ve neden gösterilir.
-3. Sunucu, `/models` ve `/chat/completions` uçlarını sunmalı; `http://localhost:1234/v1` (LM Studio) ve `http://localhost:11434/v1` (Ollama) varsayılan adreslerdir, değiştirilebilir.
+1. Özel model bağlantısı kabul eden bir ajan kurulu olmalı. Şu an doğrulanmış olanlar: Aider ve "Özel komut". Claude Code, Codex CLI ve Gemini CLI bu bağlantıyı almaz (nedenleri Ayarlar > Kod ajanı sekmesinde her ajanın altında yazar). OpenCode ve Cursor CLI henüz eklenmedi.
+2. OpenAI uyumlu bir model sunucusu çalışıyor olmalı (yerelde LM Studio ya da Ollama, ya da kendi adresin). Model **araç çağırmayı (tool calling)** desteklemeli; desteklemiyorsa "Kodla" başlamaz ve neden gösterilir.
+3. Sunucu `/models` ve `/chat/completions` uçlarını sunmalı. Varsayılan adresler: `http://localhost:1234/v1` (LM Studio), `http://localhost:11434/v1` (Ollama).
 4. Ayarlar > Kod ajanı > "Kodlama modeli bağlantıları" bölümünden bağlantıyı ekle ve "Bağlantıyı test et" ile üç adımı (adres, model, araç çağrısı) doğrula. Sonra projenin "Kodla" sekmesinde ajan ve bağlantıyı seç.
-5. Yerel model bu bilgisayarın belleğini kullanır. Bu makinede iki ağır iş aynı anda çalışınca oturum çökmüştü: yerel modelle kodlama sürerken başka ağır iş çalıştırma. Ajan için bellek sınırı Ayarlar'dadır (varsayılan 8G).
+5. Yerel model bu bilgisayarın belleğini kullanır. Bu makinede iki ağır iş aynı anda çalışınca oturum çökmüştü; yerel modelle kodlama sürerken başka ağır iş çalıştırma.
 6. API anahtarı yalnız sunucuda saklanır; ajan sürecine yalnız seçili bağlantının anahtarı verilir. Adresi değiştirirsen anahtarı yeniden girmen gerekir.
 
-## 10. Test aşaması (Faz 5): ek kurulum gerekmez
+**Test aşaması (Faz 5).** Yeni tablolar: `test_runs`, `node_tests`, `manual_checks`; yeni sütunlar: `project_workspaces.test_command`, `project_workspaces.test_result_file`, `agent_runs.parent_run_id/round/max_fix_rounds`.
 
-Veritabanı değişiklikleri yalnız eklemelidir (yeni tablolar `test_runs`, `node_tests`, `manual_checks`; yeni sütunlar `project_workspaces.test_command`, `project_workspaces.test_result_file`, `agent_runs.parent_run_id/round/max_fix_rounds`). Uygulama açılırken kendiliğinden eklenir; kayıtlı projelerin sürüm satırlarına dokunulmaz. Eski sürümlerde `acceptance` alanı yoktur; boş liste sayılır ve fark hesabında "değişti" üretmez.
-
-Kullanım:
-
-- Kodla sekmesinde "Test ayarları": **Test komutu** (örn. `npm test`) kabuk olmadan çalışır; boşlukla bölünür, `|` `&&` `;` gibi işleçler çalışmaz. Komutun ilk sözcüğü servisin `PATH`'inde (`~/.local/bin:/usr/local/bin:/usr/bin:/bin`) bulunmalı ya da mutlak yol / çalışma klasörü içinde `./betik` olmalı. Test komutu sunucuyla aynı kullanıcı olarak çalışır; yalnız güvendiğiniz depolarda tanımlayın.
+- Kodla sekmesinde "Test ayarları": **Test komutu** (örneğin `npm test`) kabuk olmadan çalışır; boşlukla bölünür, `|`, `&&`, `;` gibi işleçler çalışmaz. Komutun ilk sözcüğü servisin `PATH`'inde bulunmalı ya da mutlak yol / çalışma klasörü içinde `./betik` olmalı. Test komutu sunucuyla aynı kullanıcı olarak çalışır; yalnız güvendiğin depolarda tanımla.
 - **Sonuç dosyası** (isteğe bağlı): JUnit XML yolu, çalışma klasörüne göreli. Tanımlıysa "bozuldu" rozeti düğüm düzeyinde çalışır; yoksa yalnız "testler kalıyor" uyarısı çıkar.
-- Unity projelerinde testleri sessiz (ses çalmayan, başsız) çalıştıran bir komut kullanın.
-- Ayarlar > Kod ajanı: **Düzeltme turu** (varsayılan 3; 0 = kapalı), **Çıktı satırı** (varsayılan 200), **Test süre sınırı** (varsayılan 15 dk).
-- Test, ajan çalıştırmasıyla aynı bellek sınırı sarmalıyla (`systemd-run`) çalışır.
+- Unity projelerinde testleri sessiz (ses çalmayan, başsız) çalıştıran bir komut kullan.
+- Ayarlar > Kod ajanı: **Düzeltme turu** (varsayılan 3; 0 = kapalı), **Çıktı satırı** (varsayılan 200), **Test süre sınırı** (varsayılan 15 dk). Test, ajanla aynı bellek sınırı sarmalıyla çalışır.
+- Bir düğüm "Doğrulandı" olmak için: testler geçmeli, düğümün en az bir kabul ölçütü olmalı ve elle test maddelerinin hepsi işaretli olmalı. Aksi hâlde "Tamamlandı" kalır ve kabul yanıtında nedeni yazar.
+
+**Dışa / içe aktarma.** Proje tek bir JSON dosyası olarak iner (API anahtarı içermez). İçe aktarma her zaman **yeni** bir proje ekler ("… (içe aktarıldı)" başlığıyla); mevcut projeler değişmez. Dosya sınırı 20 MB (daha büyük gövde 413 ile reddedilir).
+
+**Bu özellikler gerçek ajan ve gerçek LLM ile denenmedi.** Yalnız sahte ajan betiği ve sahte LLM sunucusuyla otomatik testlerden geçti. İlk gerçek denemeyi küçük bir proje ve geçici bir klasörle yap.
 
 ## Geri dönüş
 
 Yeni sürüm sorun çıkarırsa, sırayla:
 
 ```bash
-# 1) Eski koda dön (0. adımda saklanan commit)
-git reset --hard $(cat /tmp/onceki-commit.txt)
+cd ~/projects/proje-evrim-studyo
+# 1) Eski koda dön (adım 1'de saklanan commit)
+git reset --hard $(cat ~/onceki-commit.txt)
 # 2) Yeniden derle ve servisi başlat
 npm run build
 systemctl --user restart proje-evrim.service
 systemctl --user is-active proje-evrim.service
 ```
 
-Eski kod yeni `auth_credentials` tablosunu yok sayar; veri bozulmaz. Veri de bozulduysa yedekten geri yükle:
+Görmelisin: `active`. Eski kod yeni tabloları ve sütunları yok sayar; veri bozulmaz.
+
+Veri de bozulduysa yedekten geri yükle:
 
 ```bash
 systemctl --user stop proje-evrim.service
 mkdir -p ~/veri-bozuk && mv data/studio.db data/studio.db-wal data/studio.db-shm ~/veri-bozuk/ 2>/dev/null
-ls ~/.proje-evrim/backups/                      # kullanılacak yedeği seç
+ls ~/.proje-evrim/backups/
+```
+
+Son komut yedekleri listeler; kullanacağın dosyanın adını seç, sonra (adı kendininkiyle değiştir):
+
+```bash
 cp ~/.proje-evrim/backups/studio-YYYYMMDD-HHMMSS.db data/studio.db
 chmod 600 data/studio.db
 systemctl --user start proje-evrim.service
+systemctl --user is-active proje-evrim.service
 ```
 
-Eski `-wal`/`-shm` dosyaları geri yüklenen dosyanın yanında kalmamalı (yukarıdaki `mv` bunları da taşır).
+Eski `-wal` / `-shm` dosyaları geri yüklenen dosyanın yanında kalmamalı (yukarıdaki `mv` bunları da taşır). Yedek zamanlayıcısını geri almak istersen:
+
+```bash
+systemctl --user disable --now proje-evrim-backup.timer
+```
