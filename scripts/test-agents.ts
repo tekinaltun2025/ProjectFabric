@@ -1,0 +1,293 @@
+/**
+ * Faz 4 birim testleri (süreç başlatmadan): argüman bölme, komut çözme, ortam süzgeci, bağdaştırıcı komut satırları,
+ * bellek sarmalayıcı, çalışma klasörü doğrulaması (K-01), git güvenlik ağı (K-03), görev şablonu ve sonuç ayrıştırıcı (K-05),
+ * açılış kurtarması (K-04). Gerçek ajan çalıştırılmaz.
+ */
+import assert from "node:assert/strict";
+import { execFileSync } from "node:child_process";
+import fs from "node:fs";
+import os from "node:os";
+import path from "node:path";
+
+const tmp = fs.mkdtempSync(path.join(os.tmpdir(), "studio-agents-"));
+const home = path.join(tmp, "home");
+fs.mkdirSync(home);
+process.env.HOME = home; // os.homedir() bunu okur: gerçek ev dizinine dokunulmaz
+process.env.STUDIO_RUNS_DIR = path.join(tmp, "runs");
+if (!process.env.STUDIO_DB_PATH) process.env.STUDIO_DB_PATH = path.join(tmp, "t.db");
+
+import { splitArgs, resolveCommand, buildChildEnv } from "../src/lib/agents/exec";
+import { ADAPTERS, getAdapter } from "../src/lib/agents";
+import { validateAgentConfig } from "../src/lib/agents/settings";
+import { completeUtf8Length } from "../src/lib/runs/log";
+import { wrapWithMemoryLimit, recoverInterruptedRuns } from "../src/lib/runs/runner";
+import { validateWorkspacePath } from "../src/lib/runs/workspace";
+import { buildTaskText, parseResultBlock } from "../src/lib/runs/task";
+import { changedFiles, dirtyPaths, fileDiff, headCommit, isAncestorOfHead, resetToCommit, safeRepoRelative } from "../src/lib/runs/git";
+import { getDb, schema } from "../src/lib/db";
+import { createProject } from "../src/lib/projects";
+import { emptyStructure, type Structure } from "../src/lib/types";
+import { ApiError } from "../src/lib/api-utils";
+
+const git = (cwd: string, ...a: string[]) => execFileSync("git", ["-c", "user.name=t", "-c", "user.email=t@t", ...a], { cwd, encoding: "utf8" });
+const mkRepo = (dir: string, commit = true) => {
+  fs.mkdirSync(dir, { recursive: true });
+  git(dir, "init", "-q");
+  if (commit) {
+    fs.writeFileSync(path.join(dir, "a.txt"), "bir\n");
+    git(dir, "add", "-A");
+    git(dir, "commit", "-qm", "ilk");
+  }
+  return fs.realpathSync(dir);
+};
+const rejects = async (p: unknown, re: RegExp, label: string) => {
+  await assert.rejects(validateWorkspacePath(p), (e: unknown) => e instanceof ApiError && e.status === 400 && re.test(e.message), label);
+};
+
+async function main() {
+  // --- splitArgs ---
+  assert.deepEqual(splitArgs("a b  c"), ["a", "b", "c"]);
+  assert.deepEqual(splitArgs(`--msg "iki kelime" 'tek $HOME' x\\ y`), ["--msg", "iki kelime", "tek $HOME", "x y"]);
+  assert.deepEqual(splitArgs(`; $(touch pwned) | \`id\` && rm`), [";", "$(touch", "pwned)", "|", "`id`", "&&", "rm"]);
+  assert.deepEqual(splitArgs(`"a \\"q\\" \\\\ b" ''`), [`a "q" \\ b`, ""]);
+  assert.deepEqual(splitArgs(""), []);
+  assert.throws(() => splitArgs(`"açık`), /çift tırnak/);
+  assert.throws(() => splitArgs(`'açık`), /tek tırnak/);
+  console.log("PASS K-02a: splitArgs (tırnaklar, kaçış, kabuk karakterleri düz metin, kapanmamış tırnak hatası)");
+
+  // --- resolveCommand ---
+  assert.equal(await resolveCommand(process.execPath), process.execPath);
+  assert.ok(await resolveCommand("node"));
+  assert.equal(await resolveCommand("./node"), null);
+  assert.equal(await resolveCommand("bin/node"), null);
+  assert.equal(await resolveCommand("/yok/boyle/komut"), null);
+  assert.equal(await resolveCommand("yok-boyle-komut-xyz"), null);
+  assert.equal(await resolveCommand(tmp), null, "klasör komut olamaz");
+  console.log("PASS K-02a: resolveCommand (mutlak yol, PATH adı; göreli yol, klasör ve olmayan komut null)");
+
+  // --- ortam süzgeci ---
+  Object.assign(process.env, { AUTH_SECRET: "S1", LLM_API_KEY: "S2", GOOGLE_CLIENT_SECRET: "S3", ANTHROPIC_API_KEY: "S4", LC_ALL: "tr_TR.UTF-8", CODEX_API_KEY: "S5" });
+  const env = buildChildEnv();
+  for (const k of ["AUTH_SECRET", "LLM_API_KEY", "GOOGLE_CLIENT_SECRET", "ANTHROPIC_API_KEY", "CODEX_API_KEY"]) assert.ok(!(k in env), `${k} sızdı`);
+  assert.ok(env.PATH && env.HOME === home && env.LC_ALL === "tr_TR.UTF-8");
+  assert.equal(buildChildEnv({}, ["ANTHROPIC_API_KEY"]).ANTHROPIC_API_KEY, "S4", "adaptörün açıkça istediği aktarılır");
+  assert.ok(!("AUTH_SECRET" in buildChildEnv({ X: "1" }, ["AUTH_SECRET_YOK"])));
+  console.log("PASS K-02: ortam yalnız izinli liste (PATH, HOME, LC_*...); AUTH_SECRET, LLM_API_KEY, GOOGLE_CLIENT_SECRET yok");
+
+  // --- bağdaştırıcılar ---
+  assert.deepEqual(ADAPTERS.map((a) => a.id), ["claude-code", "codex", "gemini", "aider", "custom"]);
+  const ctx = { cwd: "/r", taskFile: "/t/görev ; $(x).md", command: "/bin/ajan", permission: "varsayilan" as const };
+  const claude = getAdapter("claude-code")!.buildInvocation(ctx);
+  assert.deepEqual(claude.args, ["-p", "--permission-mode", "acceptEdits", "--permission-prompts", "none", "--output-format", "stream-json", "--verbose", "--no-session-persistence"]);
+  assert.equal(claude.stdin, "task");
+  assert.ok(!claude.args.includes("--dangerously-skip-permissions"), "tehlikeli bayrak varsayılan değil");
+  assert.ok(getAdapter("claude-code")!.buildInvocation({ ...ctx, permission: "tum-izinler" }).args.includes("--dangerously-skip-permissions"));
+  assert.deepEqual(getAdapter("codex")!.buildInvocation(ctx).args, ["exec", "--sandbox", "workspace-write", "-"]);
+  assert.deepEqual(getAdapter("codex")!.buildInvocation({ ...ctx, permission: "tum-izinler" }).args, ["exec", "--sandbox", "danger-full-access", "-"]);
+  assert.deepEqual(getAdapter("gemini")!.buildInvocation(ctx).args.slice(0, 2), ["--approval-mode", "auto_edit"]);
+  assert.equal(getAdapter("gemini")!.buildInvocation({ ...ctx, permission: "tum-izinler" }).args[1], "yolo");
+  const aiderInv = getAdapter("aider")!.buildInvocation(ctx);
+  assert.deepEqual(aiderInv.args.slice(0, 3), ["--message-file", ctx.taskFile, "--yes-always"]);
+  assert.equal(aiderInv.stdin, undefined);
+  const cust = getAdapter("custom")!.buildInvocation({ ...ctx, customArgs: ["--x", "{TASK_FILE}", "pre-{TASK_FILE}-post", "; $(touch p) |"] });
+  assert.deepEqual(cust.args, ["--x", ctx.taskFile, `pre-${ctx.taskFile}-post`, "; $(touch p) |"]);
+  for (const a of ADAPTERS) {
+    assert.ok(a.verification.verifiedAt && a.verification.sources.length > 0);
+    assert.ok(["calisma-klasoru", "kismi", "yok"].includes(a.sandbox));
+    assert.equal(a.supportsCustomModel, false);
+    const inv = a.buildInvocation({ ...ctx, customArgs: [] });
+    assert.ok(!inv.args.some((x) => /^<<<|^# Görev/.test(x)), "görev metni argümana gömülmez");
+  }
+  assert.equal(getAdapter("aider")!.sandbox, "yok");
+  assert.equal((await getAdapter("custom")!.detect(undefined)).installed, false);
+  assert.equal((await getAdapter("custom")!.detect(process.execPath)).installed, true);
+  assert.equal((await getAdapter("aider")!.detect("/yok/aider")).installed, false);
+  const dnf = await getAdapter("codex")!.detect(undefined);
+  if (!dnf.installed) assert.match(dnf.hint ?? "", /codex/);
+  console.log("PASS K-02a: bağdaştırıcı komut satırları, tehlikeli seçenek ayrı, görev argümana gömülmez, detect");
+
+  // --- bellek sarmalayıcı ---
+  assert.deepEqual(wrapWithMemoryLimit("/usr/bin/systemd-run", { command: "/bin/ajan", args: ["-p", "a b"] }, "8G"), {
+    command: "/usr/bin/systemd-run",
+    args: ["--user", "--scope", "-q", "-p", "MemoryMax=8G", "--", "/bin/ajan", "-p", "a b"],
+  });
+  console.log("PASS K-02: systemd-run sarmalayıcı argüman dizisi");
+
+  // --- ayar doğrulaması ---
+  assert.equal(validateAgentConfig({}).defaultAgentId, "claude-code");
+  assert.throws(() => validateAgentConfig({ defaultAgentId: "yok" }), /Bilinmeyen/);
+  assert.throws(() => validateAgentConfig({ customCommand: "a b" }), /yalnız komutun/);
+  assert.throws(() => validateAgentConfig({ customCommand: "./x" }), /mutlak/);
+  assert.throws(() => validateAgentConfig({ customArgs: `"a` }), /tırnak/);
+  assert.throws(() => validateAgentConfig({ commandPaths: { codex: "göreli/yol" } }), /mutlak/);
+  assert.throws(() => validateAgentConfig({ memoryMax: "çok" }));
+  console.log("PASS K-02a: ajan ayarı doğrulaması");
+
+  // --- UTF-8 sınırı ---
+  const u = Buffer.from("aş"); // ş = 2 bayt
+  assert.equal(completeUtf8Length(u), 3);
+  assert.equal(completeUtf8Length(u.subarray(0, 2)), 1, "yarım ş atılır");
+  assert.equal(completeUtf8Length(Buffer.from("abc")), 3);
+  console.log("PASS K-04: completeUtf8Length");
+
+  // --- K-01 çalışma klasörü ---
+  const ok1 = mkRepo(path.join(home, "projects", "ok"));
+  assert.equal(await validateWorkspacePath(ok1), ok1);
+  await rejects("projects/ok", /mutlak/, "göreli yol");
+  await rejects("", /boş/, "boş");
+  await rejects(undefined, /boş/, "tanımsız");
+  await rejects(path.join(tmp, "yok"), /bulunamadı/, "olmayan");
+  await rejects(path.join(ok1, "a.txt"), /klasör değil/, "dosya");
+  await rejects("/", /Kök dizin/, "kök");
+  await rejects(home, /Ev dizini/, "ev dizini");
+  await rejects(path.dirname(home), /Ev dizini/, "ev dizininin üstü");
+  const ssh = mkRepo(path.join(home, ".ssh"));
+  await rejects(ssh, /gizli klasör/, "~/.ssh");
+  await rejects(path.join(home, ".config"), /bulunamadı|gizli/, "~/.config");
+  fs.mkdirSync(path.join(home, ".config", "x"), { recursive: true });
+  await rejects(path.join(home, ".config", "x"), /gizli klasör/, "~/.config altı");
+  mkRepo(path.join(home, ".proje-evrim", "r"));
+  await rejects(path.join(home, ".proje-evrim", "r"), /gizli klasör/, "~/.proje-evrim");
+  await rejects("/etc", /Sistem klasörü/, "/etc");
+  await rejects("/usr", /Sistem klasörü/, "/usr");
+  await rejects("/usr/lib", /Sistem klasörü/, "/usr/lib");
+  await rejects("/var", /Sistem klasörü/, "/var");
+  process.env.HOME = os.userInfo().homedir; // /tmp ev dizininin üstü olmasın: asıl "/tmp kökü" kuralı sınanır
+  await rejects(os.tmpdir(), /\/tmp kökü/, "/tmp kökü");
+  process.env.HOME = home;
+  await rejects(process.cwd(), /Uygulamanın kendi/, "uygulama dizini");
+  await rejects(path.join(process.cwd(), "src"), /Uygulamanın kendi/, "uygulama alt dizini");
+  await rejects(path.dirname(process.cwd()), /Uygulamanın kendi|Ev dizini/, "uygulama üst dizini");
+  // sembolik bağ kaçağı
+  fs.symlinkSync(ssh, path.join(tmp, "link-ssh"));
+  await rejects(path.join(tmp, "link-ssh"), /gizli klasör/, "sembolik bağ -> ~/.ssh");
+  fs.symlinkSync("/etc", path.join(tmp, "link-etc"));
+  await rejects(path.join(tmp, "link-etc"), /Sistem klasörü/, "sembolik bağ -> /etc");
+  fs.symlinkSync(home, path.join(tmp, "link-home"));
+  await rejects(path.join(tmp, "link-home"), /Ev dizini/, "sembolik bağ -> ev");
+  // iyi bir depoya giden sembolik bağ kabul edilir ve gerçek yola çözülür
+  fs.symlinkSync(ok1, path.join(tmp, "link-ok"));
+  assert.equal(await validateWorkspacePath(path.join(tmp, "link-ok")), ok1);
+  // git değil / alt klasör / kayıt klasörü
+  fs.mkdirSync(path.join(tmp, "duz"));
+  await rejects(path.join(tmp, "duz"), /git deposu değil/, "git değil");
+  fs.mkdirSync(path.join(ok1, "alt"));
+  await rejects(path.join(ok1, "alt"), /git deposu değil|kök/, "depo alt klasörü");
+  fs.mkdirSync(path.join(tmp, "runs"), { recursive: true });
+  await rejects(path.join(tmp, "runs"), /kayıtları klasörüyle/, "runs klasörü");
+  console.log("PASS K-01: yasak yollar (/, ev, ~/.ssh, ~/.config, ~/.proje-evrim, /etc, /usr, /var, /tmp kökü, uygulama dizini, sembolik bağlar) reddedildi; geçerli depo kabul");
+
+  // --- K-03 git ---
+  const empty = mkRepo(path.join(tmp, "bos"), false);
+  assert.equal(await headCommit(empty), null);
+  const repo = mkRepo(path.join(tmp, "repo"));
+  const start = (await headCommit(repo))!;
+  assert.match(start, /^[0-9a-f]{40}$/);
+  assert.deepEqual(await dirtyPaths(repo), []);
+  fs.writeFileSync(path.join(repo, ".gitignore"), "node_modules/\n");
+  fs.writeFileSync(path.join(repo, "silinecek.txt"), "s\n");
+  git(repo, "add", "-A");
+  git(repo, "commit", "-qm", "ignore");
+  const start2 = (await headCommit(repo))!;
+  fs.mkdirSync(path.join(repo, "node_modules"));
+  fs.writeFileSync(path.join(repo, "node_modules", "x.js"), "1");
+  assert.deepEqual(await dirtyPaths(repo), [], "yok sayılan dosya kirli sayılmaz");
+  fs.writeFileSync(path.join(repo, "a.txt"), "bir\niki\n");
+  fs.writeFileSync(path.join(repo, "yeni dosya ş.txt"), "x\ny\n");
+  fs.writeFileSync(path.join(repo, "ikili.bin"), Buffer.from([0, 1, 2]));
+  assert.deepEqual((await dirtyPaths(repo)).sort(), ["a.txt", "ikili.bin", "yeni dosya ş.txt"]);
+  git(repo, "add", "yeni dosya ş.txt");
+  git(repo, "commit", "-qm", "ajan commit'i");
+  fs.rmSync(path.join(repo, "silinecek.txt"));
+  const files = await changedFiles(repo, start2);
+  const f = (p: string) => files.find((x) => x.path === p)!;
+  assert.deepEqual([f("a.txt").status, f("a.txt").added, f("a.txt").deleted], ["M", 1, 0]);
+  assert.deepEqual([f("yeni dosya ş.txt").status, f("yeni dosya ş.txt").added], ["A", 2]);
+  assert.deepEqual([f("silinecek.txt").status, f("silinecek.txt").deleted], ["D", 1]);
+  assert.deepEqual([f("ikili.bin").status, f("ikili.bin").binary], ["?", true]);
+  assert.ok(!files.some((x) => x.path.startsWith("node_modules")));
+  assert.match((await fileDiff(repo, start2, "a.txt")).diff, /\+iki/);
+  assert.match((await fileDiff(repo, start2, "yeni dosya ş.txt")).diff, /\+x/);
+  fs.writeFileSync(path.join(repo, "izlenmeyen.txt"), "u\n");
+  assert.match((await fileDiff(repo, start2, "izlenmeyen.txt")).diff, /\+u/);
+  // yol güvenliği
+  for (const bad of ["../etc/passwd", "../../x", "/etc/passwd", "a/../../x", "", "a\0b"]) {
+    await assert.rejects(safeRepoRelative(repo, bad), /Geçersiz|depo dışında/, `yol: ${JSON.stringify(bad)}`);
+  }
+  fs.symlinkSync("/etc/hostname", path.join(repo, "kacak"));
+  await assert.rejects(safeRepoRelative(repo, "kacak"), /depo dışında/, "depo içinden dışarı sembolik bağ");
+  assert.equal(await safeRepoRelative(repo, "a.txt"), "a.txt");
+  // geri al: ajan commit'i dahil geri gider, ignore'lanan dosya kalır
+  assert.ok(await isAncestorOfHead(repo, start2));
+  assert.equal(await isAncestorOfHead(repo, "0".repeat(40)), false);
+  assert.equal(await isAncestorOfHead(repo, "-rf"), false);
+  await resetToCommit(repo, start2);
+  assert.equal(await headCommit(repo), start2);
+  assert.deepEqual(await dirtyPaths(repo), []);
+  assert.ok(fs.existsSync(path.join(repo, "node_modules", "x.js")), "yok sayılan dosyaya dokunulmaz (-x yok)");
+  assert.ok(!fs.existsSync(path.join(repo, "ikili.bin")) && !fs.existsSync(path.join(repo, "izlenmeyen.txt")));
+  await assert.rejects(resetToCommit(repo, "$(touch x)"), /Geçersiz/);
+  // kanca çalışmaz
+  fs.writeFileSync(path.join(repo, ".git", "hooks", "post-checkout"), `#!/bin/sh\ntouch ${path.join(tmp, "kanca-calisti")}\n`, { mode: 0o755 });
+  await resetToCommit(repo, start);
+  assert.ok(!fs.existsSync(path.join(tmp, "kanca-calisti")), "git kancaları çalıştırılmaz");
+  console.log("PASS K-03: kirli dosya listesi, yok sayılanlar, değişen dosyalar (numstat+izlenmeyen), dosya farkı, yol kaçışı, geri al (-x yok, kanca yok)");
+
+  // --- K-05 görev şablonu ve ayrıştırıcı ---
+  const s0 = emptyStructure("Proje X");
+  const s1: Structure = JSON.parse(JSON.stringify(s0));
+  s1.overview.summary = "Özet";
+  s1.nodes.push(
+    { id: "mod-a", parentId: "root", type: "module", title: "A modülü", description: "açıklama a", priority: "high", status: "planned" },
+    { id: "ozl-b", parentId: "mod-a", type: "feature", title: "B özelliği", description: "", priority: "medium", status: "planned" }
+  );
+  s1.edges.push({ id: "e1", source: "mod-a", target: "ozl-b", label: "içerir" });
+  const first = buildTaskText(null, s1, "Proje X");
+  assert.deepEqual(first.nodeIds.sort(), ["mod-a", "ozl-b"]);
+  assert.ok(!first.empty);
+  assert.match(first.text, /ilk kodlama/);
+  assert.match(first.text, /<<<PROJE-EVRIM-SONUC\n\{"done": \["dugum-id", …\], "notes": "kısa not"\}\nPROJE-EVRIM-SONUC>>>\n$/);
+  const s2: Structure = JSON.parse(JSON.stringify(s1));
+  s2.nodes.find((n) => n.id === "ozl-b")!.title = "B özelliği v2";
+  s2.nodes.push({ id: "ozl-c", parentId: "root", type: "feature", title: "C", description: "", priority: "low", status: "planned" });
+  const delta = buildTaskText(s1, s2, "Proje X");
+  assert.deepEqual(delta.nodeIds.sort(), ["ozl-b", "ozl-c"]);
+  assert.match(delta.text, /## Eklenecek düğümler\n\n- `ozl-c`/);
+  assert.match(delta.text, /## Değişen düğümler[\s\S]*`ozl-b`[\s\S]*B özelliği v2/);
+  assert.ok(!/## Eklenecek düğümler[\s\S]*`mod-a`[\s\S]*## Değişen/.test(delta.text), "değişmeyen düğüm iş olarak listelenmez");
+  assert.ok(buildTaskText(s1, s1, "Proje X").empty);
+  const ids = ["a", "b"];
+  const blk = (j: string) => `<<<PROJE-EVRIM-SONUC\n${j}\nPROJE-EVRIM-SONUC>>>`;
+  assert.deepEqual(parseResultBlock(`x\n${blk('{"done":["a","zzz","a"],"notes":"n"}')}\n`, ids), { found: true, done: ["a"], notes: "n" });
+  assert.deepEqual(parseResultBlock(`${blk('{"done":["a"]}')}\nsonra\n${blk('{"done":["b"],"notes":"son"}')}`, ids), { found: true, done: ["b"], notes: "son" }, "SON blok okunur");
+  for (const bad of ["", "blok yok", blk("{bozuk"), blk('{"done":"a"}').replace("a", "a"), "<<<PROJE-EVRIM-SONUC {}"]) {
+    const r = parseResultBlock(bad, ids);
+    assert.deepEqual(r.done, [], `bozuk girdi: ${bad.slice(0, 20)}`);
+  }
+  assert.deepEqual(parseResultBlock(`${blk('{"done":["a"]}')}\n${blk("{bozuk")}`, ids).done, [], "son blok bozuksa boş");
+  assert.deepEqual(parseResultBlock(blk('{"done":[1,null,"b"]}'), ids).done, ["b"]);
+  console.log("PASS K-05: ilk çalıştırma tüm yapı, fark yalnız değişenler, sabit sonuç talimatı; ayrıştırıcı son blok / bilinmeyen kimlik / bozuk");
+
+  // --- K-04 açılış kurtarması ---
+  const p = createProject("Kurtarma", "");
+  getDb().insert(schema.agentRuns).values({ id: "r1", projectId: p.id, agentId: "custom", status: "running", startedAt: 1, startCommit: "a".repeat(40), logPath: "/x", cwd: "/y" }).run();
+  getDb().insert(schema.agentRuns).values({ id: "r2", projectId: p.id, agentId: "custom", status: "done", startedAt: 2, startCommit: "a".repeat(40), logPath: "/x", cwd: "/y" }).run();
+  fs.mkdirSync(path.join(tmp, "runs"), { recursive: true });
+  fs.writeFileSync(path.join(tmp, "runs", "eski.task.md"), "görev");
+  assert.equal(recoverInterruptedRuns(), 1);
+  const rows = getDb().select().from(schema.agentRuns).all();
+  assert.equal(rows.find((r) => r.id === "r1")!.status, "interrupted");
+  assert.equal(rows.find((r) => r.id === "r2")!.status, "done");
+  assert.ok(!fs.existsSync(path.join(tmp, "runs", "eski.task.md")), "artakalan görev dosyası silinir");
+  console.log("PASS K-04: açılışta 'çalışıyor' kayıtları 'yarıda kesildi' olur; artakalan görev dosyaları silinir");
+}
+
+main()
+  .catch((e) => {
+    console.error(e);
+    process.exitCode = 1;
+  })
+  .finally(() => {
+    fs.rmSync(tmp, { recursive: true, force: true });
+    setTimeout(() => process.exit(process.exitCode ?? 0), 100);
+  });

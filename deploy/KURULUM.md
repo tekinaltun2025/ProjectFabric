@@ -104,6 +104,16 @@ stat -c '%a %n' .env.local data data/studio.db*
 
 Yerel ağda düz `http` ile parola ve oturum çerezi şifresiz gider. Telefondan ya da başka cihazdan erişimde Tailscale adresini kullan (bağlantı uçtan uca şifreli). İstenirse `tailscale serve` ile HTTPS eklenebilir; bu ayrı bir karar.
 
+## 8. Kod ajanı ("Kodla") notları (Faz 4)
+
+Ek kurulum komutu gerekmez; yeni tablolar ilk açılışta eklenir. Bilmen gerekenler:
+
+- Çalıştırma kayıtları `~/.proje-evrim/runs/` altına yazılır (klasör otomatik, izin 700). Başka yer için unit dosyasına `Environment=STUDIO_RUNS_DIR=/yol` ekle.
+- Servisin `PATH`'i dardır (`~/.local/bin:/usr/local/bin:/usr/bin:/bin`). Ajan başka yere kuruluysa (ör. npm genel klasörü) Ayarlar'da komutun TAM yolunu gir.
+- Her ajan ayrıca kurulu ve giriş yapılmış olmalı (Claude Code için bir kez `claude`). Ajan kendi hesabıyla çalışır; ücret ve kota o sağlayıcıya aittir.
+- Bellek sınırı `systemd-run --user --scope` ile uygulanır (varsayılan 8G). Servis kullanıcı oturumu dışında çalışıyorsa sarma başarısız olabilir; o durumda Ayarlar'dan bellek sınırını kapat.
+- Servis yeniden başlarken (SIGTERM) çalışan ajanın süreç grubu öldürülür; kayıt "yarıda kesildi" olur.
+
 ## Geri dönüş
 
 Yeni sürüm sorun çıkarırsa, sırayla:
