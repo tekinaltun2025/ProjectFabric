@@ -9,7 +9,6 @@ import StructureView from "./structure-view";
 import RightPanel from "./right-panel";
 import Dashboard from "./dashboard";
 import SettingsModal from "./settings-modal";
-import AppearanceModal from "./appearance-modal";
 import { BusyText, Button, EmptyState, Field, Input, Modal, Spinner, Textarea } from "./ui";
 import type { StudioApi } from "./use-studio";
 
@@ -27,7 +26,6 @@ export default function Studio({ s }: { s: StudioApi }) {
     handleImport, handleCreateProject, handleDeleteProject, versions, canEdit, baseNodes, workNodes, pendingCount,
     titleInvalid, draftVersion, previewingDraft, mapVersion, mapPrev, latestVersion, draft,
   } = s;
-  const [appearanceOpen, setAppearanceOpen] = useState(false);
 
   return (
     <div className="flex h-screen overflow-hidden bg-bg text-fg">
@@ -68,7 +66,6 @@ export default function Studio({ s }: { s: StudioApi }) {
           onSuggest={handleSuggest}
           onPrompt={() => setRightTab("prompt")}
           onOpenSettings={() => setSettingsOpen(true)}
-          onOpenAppearance={() => setAppearanceOpen(true)}
           busyAction={busy?.action ?? null}
           canAct={!!latestVersion}
         />
@@ -170,7 +167,6 @@ export default function Studio({ s }: { s: StudioApi }) {
       </div>
 
       <SettingsModal open={settingsOpen} onOpenChange={setSettingsOpen} />
-      <AppearanceModal open={appearanceOpen} onOpenChange={setAppearanceOpen} />
       <NewProjectModal open={newProjectOpen} onOpenChange={setNewProjectOpen} onCreate={handleCreateProject} />
 
       {toast && (

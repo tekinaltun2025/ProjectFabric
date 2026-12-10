@@ -1,12 +1,13 @@
 "use client";
 
 import { useRef } from "react";
-import { Plus, Search, Trash2, GitBranch, Layers, FolderKanban, Undo2, Download, Upload } from "lucide-react";
+import { Plus, Search, Palette, Trash2, GitBranch, Layers, FolderKanban, Undo2, Download, Upload } from "lucide-react";
 import clsx from "clsx";
 import type { ProjectDto, VersionDto } from "@/lib/dto";
 import { diffCounts } from "@/lib/diff";
 import { formatDate } from "@/lib/client-api";
 import { Badge, Button, Input } from "./ui";
+import { useDesign } from "./design-provider";
 
 interface Props {
   projects: ProjectDto[];
@@ -30,6 +31,7 @@ interface Props {
 
 export default function Sidebar(p: Props) {
   const fileRef = useRef<HTMLInputElement>(null);
+  const { setDesign } = useDesign();
   return (
     <aside className="flex w-72 shrink-0 flex-col border-r border-edge bg-panel">
       <div className="flex items-center gap-2 border-b border-edge px-4 py-3">
@@ -186,6 +188,13 @@ export default function Sidebar(p: Props) {
             </div>
           </div>
         )}
+      </div>
+
+      {/* Her zaman görünür (liste kayarken sabit): yeni tasarıma geçiş. Üst çubuk dar ekranda kırpıldığı için buraya konur. */}
+      <div className="shrink-0 border-t border-edge p-3">
+        <Button variant="subtle" className="w-full" onClick={() => setDesign("yeni")} title="Yeni tasarım ve renk temaları">
+          <Palette className="h-4 w-4 text-accent2" /> Yeni tasarıma geç
+        </Button>
       </div>
     </aside>
   );
