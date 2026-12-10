@@ -103,6 +103,9 @@ process.exit(failIds.length ? 1 : 0);
 fs.mkdirSync("src", { recursive: true });
 fs.writeFileSync("src/ajan-ciktisi.txt", `görev ${task.length} bayt\n`);
 fs.writeFileSync("ajan-notu.txt", `ids: ${taskIds.join(",")}\n`);
+// Adım adım görev: "Bu adımın düğümleri" bölümündeki her düğüm için adim-<kimlik>.txt yazar.
+const stepSec = task.match(/## Bu adımın düğümleri[\s\S]*?(?=\n## |$)/);
+if (stepSec) for (const m of stepSec[0].matchAll(/^- `([^`]+)` /gm)) fs.writeFileSync(`adim-${m[1]}.txt`, "x");
 console.log("görev okundu: " + task.split("\n")[0]);
 console.log("dosyalar yazıldı");
 if (mode === "commit") {
