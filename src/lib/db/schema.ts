@@ -171,6 +171,24 @@ export const agentRuns = sqliteTable("agent_runs", {
   round: integer("round").notNull().default(1),
   /** T-05: bu zincir için izin verilen en çok düzeltme turu (çalıştırma başladığındaki ayar). */
   maxFixRounds: integer("max_fix_rounds").notNull().default(0),
+  /** Adım adım kodlama: bağlı adım planı ve adım sırası (0 tabanlı); klasik çalıştırmada null. */
+  planId: text("plan_id"),
+  stepIndex: integer("step_index"),
+});
+
+/** Adım adım kodlama planı. steps_json: [{ title, nodeIds, removedIds }]. */
+export const stepPlans = sqliteTable("step_plans", {
+  id: text("id").primaryKey(),
+  projectId: text("project_id").notNull(),
+  fromVersionId: text("from_version_id"),
+  toVersionId: text("to_version_id").notNull(),
+  tipVersionId: text("tip_version_id").notNull(),
+  stepsJson: text("steps_json").notNull(),
+  currentStep: integer("current_step").notNull().default(0),
+  status: text("status").notNull(), // active | done | cancelled
+  skippedDone: integer("skipped_done").notNull().default(0),
+  createdAt: integer("created_at").notNull(),
+  updatedAt: integer("updated_at").notNull(),
 });
 
 /** Uygulamanın çalıştırdığı test komutu kayıtları (T-03). Sonuç yalnız çıkış kodundan: 0 = geçti. */

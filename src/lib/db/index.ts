@@ -176,6 +176,21 @@ CREATE TABLE IF NOT EXISTS manual_checks (
   checked_at INTEGER
 );
 CREATE UNIQUE INDEX IF NOT EXISTS uq_manual_check ON manual_checks(project_id, version_id, node_id, text);
+-- Adım adım kodlama: iş küçük adımlara bölünür, her adım ayrı çalıştırılır ve onaylanır.
+CREATE TABLE IF NOT EXISTS step_plans (
+  id TEXT PRIMARY KEY,
+  project_id TEXT NOT NULL REFERENCES projects(id) ON DELETE CASCADE,
+  from_version_id TEXT,
+  to_version_id TEXT NOT NULL,
+  tip_version_id TEXT NOT NULL,
+  steps_json TEXT NOT NULL,
+  current_step INTEGER NOT NULL DEFAULT 0,
+  status TEXT NOT NULL,
+  skipped_done INTEGER NOT NULL DEFAULT 0,
+  created_at INTEGER NOT NULL,
+  updated_at INTEGER NOT NULL
+);
+CREATE INDEX IF NOT EXISTS idx_step_plans_project ON step_plans(project_id, created_at);
 CREATE TABLE IF NOT EXISTS auth_credentials (
   id TEXT PRIMARY KEY,
   password_hash TEXT NOT NULL,
@@ -219,6 +234,9 @@ export function createDb(filePath?: string) {
     ["parent_run_id", "ALTER TABLE agent_runs ADD COLUMN parent_run_id TEXT"],
     ["round", "ALTER TABLE agent_runs ADD COLUMN round INTEGER NOT NULL DEFAULT 1"],
     ["max_fix_rounds", "ALTER TABLE agent_runs ADD COLUMN max_fix_rounds INTEGER NOT NULL DEFAULT 0"],
+    // Adım adım kodlama: çalıştırmanın bağlı olduğu adım planı ve adım sırası (boş = klasik çalıştırma).
+    ["plan_id", "ALTER TABLE agent_runs ADD COLUMN plan_id TEXT"],
+    ["step_index", "ALTER TABLE agent_runs ADD COLUMN step_index INTEGER"],
   ] as const) {
     if (!arCols.some((c) => c.name === col)) sqlite.exec(ddl);
   }
