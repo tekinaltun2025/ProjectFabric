@@ -5,7 +5,8 @@ import path from "node:path";
 import * as schema from "./schema";
 
 /**
- * Sıfır kurulum: SQLite dosyası data/studio.db içinde otomatik oluşur.
+ * Sıfır kurulum: SQLite dosyası data/studio.db içinde otomatik oluşur
+ * (STUDIO_DB_PATH tanımlıysa o yol kullanılır).
  * Tablolar IF NOT EXISTS ile oluşturulur; ayrıca `npm run db:init` çalıştırılabilir.
  */
 
@@ -85,7 +86,7 @@ CREATE TABLE IF NOT EXISTS app_settings (
 `;
 
 export function createDb(filePath?: string) {
-  const dbPath = filePath ?? path.join(process.cwd(), "data", "studio.db");
+  const dbPath = filePath ?? (process.env.STUDIO_DB_PATH || path.join(process.cwd(), "data", "studio.db"));
   fs.mkdirSync(path.dirname(dbPath), { recursive: true });
   const sqlite = new Database(dbPath);
   sqlite.pragma("journal_mode = WAL");
