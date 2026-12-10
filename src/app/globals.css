@@ -132,7 +132,7 @@ body {
   outline-offset: 3px;
 }
 
-/* Okuma bölümlerinde gösterilen klasik içerik (Analiz, Öneriler, Prompt, Kodla, Ayarlar, Liste):
+/* Yeni tasarımda gösterilen klasik içerik (yalnız Plan'ın Liste görünümü: StructureView):
    yazı ölçeği yeni tasarıma yükseltilir, düğme ve alanlar dokunma boyuna çıkar; renkler tema token'larından gelir. */
 .klasik-icerik {
   --text-xs: 0.875rem;

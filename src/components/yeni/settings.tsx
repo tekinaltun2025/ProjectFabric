@@ -146,7 +146,7 @@ function AgentPart() {
 
       <section aria-label="Varsayılan usta" className="space-y-3">
         <h3 className="text-[17px] font-semibold leading-6">Varsayılan usta</h3>
-        <p className="text-base text-muted">Projeler, Kodla bölümünde kendi ustasını seçmedikçe bunu kullanır. Kurulu olmayan seçilemez.</p>
+        <p className="text-base text-muted">Projeler, Kodla bölümünde kendi ustasını seçmedikçe bunu kullanır. Kurulu olmayan seçilemez. Kendi komutunu kullanacaksan önce aşağıda Özel komut'un yolunu yaz.</p>
         <ChoiceList
           label="Varsayılan usta"
           value={form.defaultAgentId}
