@@ -71,6 +71,16 @@ The database is zero-setup: `data/studio.db` is created automatically, no migrat
 
 Alternative: environment variables (`.env.example` → `.env.local`): `LLM_PROVIDER`, `LLM_BASE_URL`, `LLM_API_KEY`, `LLM_MODEL_NAME`, `LLM_TEMPERATURE`. DB settings override env.
 
+### Backup & Restore
+
+```bash
+npm run db:backup   # consistent single-file copy -> ~/.proje-evrim/backups/studio-YYYYMMDD-HHMMSS.db
+```
+
+`STUDIO_BACKUP_DIR` (default `~/.proje-evrim/backups`) and `STUDIO_BACKUP_KEEP_DAYS` (default `14`) change the target and retention. `deploy/` contains a `systemd --user` service + timer for a daily run (see `deploy/KURULUM.md`).
+
+Restore: stop the app, move `data/studio.db`, `data/studio.db-wal` and `data/studio.db-shm` out of the way, copy the chosen backup to `data/studio.db`, start the app. (The `-wal`/`-shm` files must not be left next to a restored file.)
+
 ### Google Sign-In (optional)
 
 Projects and settings can be saved to your Google account. Configure OAuth once:
@@ -187,6 +197,16 @@ Veritabanı sıfır kurulumdur: `data/studio.db` otomatik oluşturulur, migratio
 3. Model adını seçin/yazın → **Bağlantıyı Test Et** → **Kaydet**. Ayarlar kullanıcı bazında saklanır.
 
 Alternatif: ortam değişkenleri (`.env.example` → `.env.local`): `LLM_PROVIDER`, `LLM_BASE_URL`, `LLM_API_KEY`, `LLM_MODEL_NAME`, `LLM_TEMPERATURE`. DB'deki ayarlar env'i override eder.
+
+### Yedekleme ve Geri Yükleme
+
+```bash
+npm run db:backup   # tek dosyalık tutarlı kopya -> ~/.proje-evrim/backups/studio-YYYYMMDD-HHMMSS.db
+```
+
+Hedef klasör `STUDIO_BACKUP_DIR` (varsayılan `~/.proje-evrim/backups`), saklama süresi `STUDIO_BACKUP_KEEP_DAYS` (varsayılan `14`) ile değişir. Günlük çalışan `systemd --user` servisi ve zamanlayıcısı `deploy/` altındadır (`deploy/KURULUM.md`).
+
+Geri yükleme: uygulamayı durdur; `data/studio.db`, `data/studio.db-wal` ve `data/studio.db-shm` dosyalarını başka yere taşı; seçtiğin yedeği `data/studio.db` olarak kopyala; uygulamayı başlat. (Geri yüklenen dosyanın yanında eski `-wal`/`-shm` kalmamalı.)
 
 ### Google ile Giriş (opsiyonel)
 

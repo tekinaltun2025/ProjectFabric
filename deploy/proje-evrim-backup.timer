@@ -1,0 +1,11 @@
+[Unit]
+Description=Proje Evrim Studyo gunluk yedek zamanlayicisi
+
+[Timer]
+OnCalendar=daily
+# Bilgisayar kapaliyken kacan yedek acilista alinir
+Persistent=true
+RandomizedDelaySec=5min
+
+[Install]
+WantedBy=timers.target

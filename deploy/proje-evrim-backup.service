@@ -1,0 +1,12 @@
+[Unit]
+Description=Proje Evrim Studyo veritabani yedegi
+
+[Service]
+Type=oneshot
+WorkingDirectory=/home/tekinaltun/projects/proje-evrim-studyo
+Environment=HOME=/home/tekinaltun
+Environment=PATH=/home/tekinaltun/.local/bin:/usr/local/bin:/usr/bin:/bin
+# Hedef klasor ve saklama suresi (varsayilanlar):
+# Environment=STUDIO_BACKUP_DIR=/home/tekinaltun/.proje-evrim/backups
+# Environment=STUDIO_BACKUP_KEEP_DAYS=14
+ExecStart=/home/tekinaltun/.local/bin/node node_modules/tsx/dist/cli.mjs scripts/backup.ts
