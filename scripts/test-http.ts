@@ -164,6 +164,20 @@ async function main() {
   assert.equal(r.status, 200);
   console.log("PASS G-03: yabancı Origin 403, text/plain 415, aynı Origin çalışır");
 
+  // --- Çıkış: oturum çerezi silinir, /api/projects yeniden 401 ---
+  const again = await login(PASSWORD);
+  const out = await fetch(`${BASE}/api/auth/csrf`, { headers: { cookie: again.cookie } });
+  const { csrfToken: outCsrf } = (await out.json()) as { csrfToken: string };
+  const so = await fetch(`${BASE}/api/auth/signout`, {
+    method: "POST",
+    headers: { "Content-Type": "application/x-www-form-urlencoded", "X-Auth-Return-Redirect": "1", cookie: [again.cookie, cookieOf(out)].join("; ") },
+    body: new URLSearchParams({ csrfToken: outCsrf }).toString(),
+    redirect: "manual",
+  });
+  assert.ok(so.status < 400, `signout ${so.status}`);
+  assert.equal((await fetch(`${BASE}/api/projects`, { headers: { cookie: cookieOf(so) } })).status, 401, "çıkıştan sonra 401");
+  console.log("PASS: çıkış isteği sonrası /api/projects yeniden 401");
+
   // --- G-02: deneme sınırı ---
   for (let i = 1; i <= 5; i++) {
     const t = await login(`yanlis-parola-${i}`);
