@@ -132,34 +132,6 @@ body {
   outline-offset: 3px;
 }
 
-/* Yeni tasarımda gösterilen klasik içerik (yalnız Plan'ın Liste görünümü: StructureView):
-   yazı ölçeği yeni tasarıma yükseltilir, düğme ve alanlar dokunma boyuna çıkar; renkler tema token'larından gelir. */
-.klasik-icerik {
-  --text-xs: 0.875rem;
-  --text-xs--line-height: 1.375rem;
-  --text-sm: 1rem;
-  --text-sm--line-height: 1.625rem;
-}
-.klasik-icerik .text-\[9px\],
-.klasik-icerik .text-\[10px\],
-.klasik-icerik .text-\[11px\] {
-  font-size: 0.8125rem;
-  line-height: 1.125rem;
-}
-.klasik-icerik .text-white {
-  color: var(--color-on-accent);
-}
-.klasik-icerik button,
-.klasik-icerik select,
-.klasik-icerik input:not([type="checkbox"]):not([type="radio"]) {
-  min-height: 44px;
-}
-.klasik-icerik input[type="checkbox"],
-.klasik-icerik input[type="radio"] {
-  width: 20px;
-  height: 20px;
-}
-
 /* Soluklaşmalar 0,7 görünürlükten başlar: sekme arka plandayken animasyon ilerlemese de içerik okunur kalır. */
 @keyframes pes-fade {
   from { opacity: 0.7; }

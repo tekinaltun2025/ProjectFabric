@@ -4,8 +4,8 @@ import { useEffect, useLayoutEffect, useRef, useState, type CSSProperties, type 
 import { ListTree, Network, Sparkles } from "lucide-react";
 import clsx from "clsx";
 import type { StudioApi } from "../use-studio";
-import StructureView from "../structure-view";
 import PlanMap from "./map";
+import PlanList from "./plan-list";
 import { saveNarrowPlanView } from "./format";
 import IdeaBox from "./idea-box";
 import ClarifyPage from "./clarify-page";
@@ -187,9 +187,18 @@ export default function PlanPage({ s, switcher, idea, setIdea }: { s: StudioApi;
             }}
           />
         ) : (
-          <div className={clsx("klasik-icerik h-full", dockVisible && "pb-40")}>
-            <StructureView versions={previewingDraft && draftVersion ? [...versions, draftVersion] : versions} currentVersionNumber={previewingDraft && draftVersion ? draftVersion.versionNumber : versionNumber} brokenIds={health?.brokenNodeIds ?? []} />
-          </div>
+          <PlanList
+            version={mapVersion}
+            prevVersion={mapPrev}
+            selectedNodeId={selectedNodeId}
+            codingIds={s.codingIds}
+            brokenIds={health?.brokenNodeIds ?? []}
+            bottomReserve={dockVisible ? (dockH || 140) + 8 : 0}
+            onSelectNode={(id) => {
+              setRemovalsOpen(false);
+              setSelectedNodeId(id);
+            }}
+          />
         )}
 
         {removalsShown ? (
