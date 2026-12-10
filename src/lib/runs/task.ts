@@ -1,5 +1,6 @@
-import { buildDeltaInput, type DeltaInput } from "../delta";
+import { buildDeltaInput, type Changed, type DeltaInput } from "../delta";
 import { acceptanceOf, emptyStructure, type Structure, type StructureNode } from "../types";
+import type { Step } from "./steps";
 
 /**
  * K-05 görev metni: LLM'siz, sabit Markdown şablonu. Girdi buildDeltaInput çıktısıdır.
@@ -26,6 +27,44 @@ const nodeLines = (n: StructureNode) => [
 ];
 
 const FIELDS = ["title", "description", "type", "priority", "status", "parentId"] as const;
+
+const overviewLines = (ov: Structure["overview"]): string[] => {
+  if (!(ov.summary || ov.problem || ov.targetAudience)) return [];
+  const out = ["## Proje özeti", ""];
+  if (ov.summary) out.push(`- Özet: ${line(ov.summary)}`);
+  if (ov.problem) out.push(`- Sorun: ${line(ov.problem)}`);
+  if (ov.targetAudience) out.push(`- Hedef kitle: ${line(ov.targetAudience)}`);
+  out.push("");
+  return out;
+};
+
+const modifiedLines = (c: Changed<StructureNode>): string[] => {
+  const diffs = FIELDS.filter((f) => c.before[f] !== c.after[f]).map((f) => `${f}: "${line(String(c.before[f] ?? ""))}" → "${line(String(c.after[f] ?? ""))}"`);
+  const accChanged = JSON.stringify(acceptanceOf(c.before)) !== JSON.stringify(acceptanceOf(c.after));
+  if (accChanged) diffs.push("kabul ölçütleri değişti (güncel liste aşağıda)");
+  return [`- \`${c.after.id}\` **${line(c.after.title)}** — ${diffs.join("; ")}`, ...criteriaLines(c.after)];
+};
+
+const techDecisionLines = (d: DeltaInput): string[] => {
+  const out: string[] = [];
+  const td = [...d.added.techDecisions, ...d.modified.techDecisions.map((c) => c.after)];
+  if (td.length) out.push("## Teknik kararlar", "", ...td.map((t) => `- **${line(t.title)}**${t.rationale ? ` — ${line(t.rationale)}` : ""}`), "");
+  if (d.removed.techDecisions.length) out.push("## Kaldırılan teknik kararlar", "", ...d.removed.techDecisions.map((t) => `- ${line(t.title)}`), "");
+  return out;
+};
+
+const contextLines = (d: DeltaInput): string[] => ["## Mevcut yapı (yalnız bağlam)", "", ...d.context.map((n) => `- \`${n.id}\` (${n.type}) ${line(n.title)}`), ""];
+
+const testRuleLines = (): string[] => [
+  "## Test yazma kuralları",
+  "",
+  "- Yukarıda kabul ölçütü olan her düğüm için, HER ölçüt başına en az bir otomatik test yaz.",
+  "- Her testin adında (ya da açıklamasında) ilgili düğümün kimliği aynen geçsin (örn. `ozl-fatura: gecikme faizi eklenir`).",
+  "- Otomatik sınanamayan ölçütleri uydurma testle geçiştirme; sonuç bloğundaki `manual` listesinde ayrıca bildir.",
+  "- Var olan testleri SİLME, gevşetme, atlama ya da devre dışı bırakma; yalnız yenilerini ekle.",
+  "- Test komutunu uygulama çalıştıracak; testlerin başsız, sessiz ve çıkış koduyla sonuç veren biçimde çalışmasını sağla.",
+  "",
+];
 
 /** Sonuç bloğunun biçimi (T-02): görev metni ve düzeltme turu metni aynı bloğu ister. */
 export function resultBlockInstructions(): string[] {
@@ -58,46 +97,69 @@ export function buildTaskText(prev: Structure | null, next: Structure, projectTi
     "Yalnız bu çalışma klasöründe çalış. Mevcut kodun stiline uy, istenmeyen özellik ekleme.",
     ""
   );
-  const ov = next.overview;
-  if (ov.summary || ov.problem || ov.targetAudience) {
-    out.push("## Proje özeti", "");
-    if (ov.summary) out.push(`- Özet: ${line(ov.summary)}`);
-    if (ov.problem) out.push(`- Sorun: ${line(ov.problem)}`);
-    if (ov.targetAudience) out.push(`- Hedef kitle: ${line(ov.targetAudience)}`);
-    out.push("");
-  }
+  out.push(...overviewLines(next.overview));
   if (d.added.nodes.length) out.push("## Eklenecek düğümler", "", ...d.added.nodes.flatMap(nodeLines), "");
   if (d.modified.nodes.length) {
     out.push("## Değişen düğümler", "");
-    for (const c of d.modified.nodes) {
-      const diffs = FIELDS.filter((f) => c.before[f] !== c.after[f]).map((f) => `${f}: "${line(String(c.before[f] ?? ""))}" → "${line(String(c.after[f] ?? ""))}"`);
-      const accChanged = JSON.stringify(acceptanceOf(c.before)) !== JSON.stringify(acceptanceOf(c.after));
-      if (accChanged) diffs.push("kabul ölçütleri değişti (güncel liste aşağıda)");
-      out.push(`- \`${c.after.id}\` **${line(c.after.title)}** — ${diffs.join("; ")}`);
-      out.push(...criteriaLines(c.after));
-    }
+    for (const c of d.modified.nodes) out.push(...modifiedLines(c));
     out.push("");
   }
   if (d.removed.nodes.length) out.push("## Kaldırılan düğümler (koddan da kaldır)", "", ...d.removed.nodes.map((n) => `- \`${n.id}\` (${n.type}) ${line(n.title)}`), "");
   if (d.impactedConnections.length) out.push("## Etkilenen bağlantılar", "", ...d.impactedConnections.map((e) => `- \`${e.source}\` → \`${e.target}\`${e.label ? ` (${line(e.label)})` : ""}`), "");
-  const td = [...d.added.techDecisions, ...d.modified.techDecisions.map((c) => c.after)];
-  if (td.length) out.push("## Teknik kararlar", "", ...td.map((t) => `- **${line(t.title)}**${t.rationale ? ` — ${line(t.rationale)}` : ""}`), "");
-  if (d.removed.techDecisions.length) out.push("## Kaldırılan teknik kararlar", "", ...d.removed.techDecisions.map((t) => `- ${line(t.title)}`), "");
-  out.push("## Mevcut yapı (yalnız bağlam)", "", ...d.context.map((n) => `- \`${n.id}\` (${n.type}) ${line(n.title)}`), "");
-  if (withCriteria.length) {
-    out.push(
-      "## Test yazma kuralları",
-      "",
-      "- Yukarıda kabul ölçütü olan her düğüm için, HER ölçüt başına en az bir otomatik test yaz.",
-      "- Her testin adında (ya da açıklamasında) ilgili düğümün kimliği aynen geçsin (örn. `ozl-fatura: gecikme faizi eklenir`).",
-      "- Otomatik sınanamayan ölçütleri uydurma testle geçiştirme; sonuç bloğundaki `manual` listesinde ayrıca bildir.",
-      "- Var olan testleri SİLME, gevşetme, atlama ya da devre dışı bırakma; yalnız yenilerini ekle.",
-      "- Test komutunu uygulama çalıştıracak; testlerin başsız, sessiz ve çıkış koduyla sonuç veren biçimde çalışmasını sağla.",
-      ""
-    );
-  }
+  out.push(...techDecisionLines(d), ...contextLines(d));
+  if (withCriteria.length) out.push(...testRuleLines());
   out.push(...resultBlockInstructions());
   return { text: out.join("\n"), nodeIds, empty, counts: d.counts };
+}
+
+/**
+ * Adım adım kodlama: yalnız `steps[index]` adımının görev metni. Önceki adımlar "yeniden yazma", sonrakiler "şimdi DOKUNMA" olarak anılır.
+ * `nodeIds` yalnız bu adımın düğümleridir (sonuç bloğunda yalnız bunlar kabul edilir).
+ */
+export function buildStepTaskText(prev: Structure | null, next: Structure, projectTitle: string, steps: Step[], index: number): TaskText {
+  const d: DeltaInput = buildDeltaInput(prev ?? emptyStructure(projectTitle), next);
+  const step = steps[index];
+  const mine = new Set(step.nodeIds);
+  const added = d.added.nodes.filter((n) => mine.has(n.id));
+  const modified = d.modified.nodes.filter((c) => mine.has(c.after.id));
+  const removed = d.removed.nodes.filter((n) => step.removedIds.includes(n.id));
+  const withCriteria = [...added, ...modified.map((c) => c.after)].filter((n) => acceptanceOf(n).length > 0);
+  const nodeById = new Map(next.nodes.map((n) => [n.id, n]));
+  const removedById = new Map(d.removed.nodes.map((n) => [n.id, n]));
+  const brief = (id: string) => {
+    const n = nodeById.get(id) ?? removedById.get(id);
+    return n ? `- \`${id}\` (${n.type}) ${line(n.title)}` : `- \`${id}\``;
+  };
+  const out: string[] = [];
+  out.push(`# Görev: ${line(projectTitle)} — Adım ${index + 1}/${steps.length}: ${line(step.title)}`, "");
+  out.push(
+    "Bu iş adım adım yapılıyor. Şimdi YALNIZ aşağıdaki \"Bu adımın düğümleri\" bölümündeki işi uygula; sonraki adımların işine başlama. Önceki adımlarda yazılmış çalışan kodu yeniden yazma.",
+    "",
+    "Yalnız bu çalışma klasöründe çalış. Mevcut kodun stiline uy, istenmeyen özellik ekleme.",
+    ""
+  );
+  out.push(...overviewLines(next.overview));
+  if (added.length || modified.length) {
+    out.push("## Bu adımın düğümleri", "");
+    out.push(...added.flatMap(nodeLines), ...modified.flatMap(modifiedLines), "");
+  }
+  if (removed.length) out.push("## Kaldırılan düğümler (koddan da kaldır)", "", ...removed.map((n) => `- \`${n.id}\` (${n.type}) ${line(n.title)}`), "");
+  const prior = steps.slice(0, index).flatMap((s) => s.nodeIds);
+  if (prior.length) out.push("## Önceki adımlarda yapılanlar (yeniden yazma)", "", ...prior.map(brief), "");
+  const later = steps.slice(index + 1).flatMap((s) => [...s.nodeIds, ...s.removedIds]);
+  if (later.length) out.push("## Sonraki adımlarda yapılacaklar (şimdi DOKUNMA)", "", ...later.map(brief), "");
+  const touched = new Set([...step.nodeIds, ...step.removedIds]);
+  const conns = d.impactedConnections.filter((e) => touched.has(e.source) || touched.has(e.target));
+  if (conns.length) out.push("## Etkilenen bağlantılar", "", ...conns.map((e) => `- \`${e.source}\` → \`${e.target}\`${e.label ? ` (${line(e.label)})` : ""}`), "");
+  out.push(...techDecisionLines(d), ...contextLines(d));
+  if (withCriteria.length) out.push(...testRuleLines());
+  out.push(...resultBlockInstructions());
+  return {
+    text: out.join("\n"),
+    nodeIds: step.nodeIds,
+    empty: step.nodeIds.length === 0 && step.removedIds.length === 0,
+    counts: { added: added.length, modified: modified.length, removed: removed.length },
+  };
 }
 
 /** Terminal renk/imleç kaçış dizilerini temizler (test çıktısı ajana düz metin olarak gider). */
