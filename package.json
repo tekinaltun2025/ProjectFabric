@@ -8,7 +8,8 @@
     "build": "next build",
     "start": "next start -p 3000",
     "db:init": "tsx scripts/db-init.ts",
-    "test:diff": "tsx scripts/test-diff.ts"
+    "test:diff": "tsx scripts/test-diff.ts",
+    "test": "tsx scripts/run-tests.ts"
   },
   "dependencies": {
     "@dagrejs/dagre": "^1.1.4",
