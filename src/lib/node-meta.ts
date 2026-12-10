@@ -20,6 +20,7 @@ export const STATUS_LABEL: Record<string, string> = {
   planned: "Planlandı",
   in_progress: "Devam Ediyor",
   done: "Tamamlandı",
+  verified: "Doğrulandı",
 };
 
 export const CATEGORY_LABEL: Record<string, string> = {

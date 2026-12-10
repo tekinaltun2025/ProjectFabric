@@ -1,12 +1,19 @@
 import type { Op } from "./ops";
-import { ROOT_ID, type StructureNode } from "./types";
+import { ROOT_ID, acceptanceOf, type StructureNode } from "./types";
 
 /**
  * U-01 elle düzenleme yardımcıları (saf; istemci ve test aynı kodu kullanır).
  * İstemci düğümlerin çalışma kopyasını biriktirir; Kaydet'te `nodesToOps` ile tek yama çıkarılır.
  */
 
-const NODE_FIELDS = ["parentId", "type", "title", "description", "priority", "status"] as const;
+const NODE_FIELDS = ["parentId", "type", "title", "description", "priority", "status", "acceptance"] as const;
+
+/** Düzenleyicideki boş satırlar kaydedilmez. */
+const cleanAcc = (n: StructureNode): string[] => acceptanceOf(n).map((c) => c.trim()).filter((c) => c !== "");
+
+/** Alan eşitliği; kabul ölçütleri dizi olduğundan JSON ile karşılaştırılır, eksik alan `[]` sayılır. */
+const same = (f: (typeof NODE_FIELDS)[number], a: StructureNode, b: StructureNode) =>
+  f === "acceptance" ? JSON.stringify(cleanAcc(a)) === JSON.stringify(cleanAcc(b)) : a[f] === b[f];
 
 /** Taban ile çalışma kopyası arasındaki düğüm farkını `Op[]`'e çevirir (eklenen, silinen, alan alan güncellenen). */
 export function nodesToOps(base: StructureNode[], work: StructureNode[]): Op[] {
@@ -16,11 +23,11 @@ export function nodesToOps(base: StructureNode[], work: StructureNode[]): Op[] {
   for (const n of work) {
     const old = baseMap.get(n.id);
     if (!old) {
-      ops.push({ op: "add", kind: "node", item: { ...n } });
+      ops.push({ op: "add", kind: "node", item: { ...n, acceptance: cleanAcc(n) } });
       continue;
     }
     const changes: Record<string, unknown> = {};
-    for (const f of NODE_FIELDS) if (old[f] !== n[f]) changes[f] = n[f];
+    for (const f of NODE_FIELDS) if (!same(f, old, n)) changes[f] = f === "acceptance" ? cleanAcc(n) : n[f];
     if (Object.keys(changes).length > 0) ops.push({ op: "update", kind: "node", id: n.id, changes } as Op);
   }
   for (const n of base) if (!workMap.has(n.id)) ops.push({ op: "remove", kind: "node", id: n.id });
@@ -67,4 +74,22 @@ export function editSummary(counts: { added: number; modified: number; removed: 
   if (counts.added) parts.push(`${counts.added} eklendi`);
   if (counts.removed) parts.push(`${counts.removed} kaldırıldı`);
   return parts.join(", ") || "değişiklik yok";
+}
+
+/** T-04: içeriği değişince "doğrulandı" geçerliliğini yitiren alanlar. */
+const CONTENT_FIELDS = ["title", "description", "type", "acceptance"] as const;
+
+/**
+ * T-04: elle düzenlemede durumu `verified` olan bir düğümün içeriği (başlık, açıklama, tür, ölçütler) değişirse ve ops
+ * aynı düğümün durumunu ayrıca değiştirmiyorsa, durum `done`'a düşürülür (artık doğrulanmış sayılmaz). Yeni dizi döner.
+ */
+export function demoteVerified(prev: { nodes: StructureNode[] }, ops: Op[]): Op[] {
+  const byId = new Map(prev.nodes.map((n) => [n.id, n]));
+  return ops.map((o) => {
+    if (o.op !== "update" || o.kind !== "node" || "status" in o.changes) return o;
+    const old = byId.get(o.id);
+    if (!old || old.status !== "verified") return o;
+    const changed = CONTENT_FIELDS.some((f) => f in o.changes && !same(f, old, { ...old, ...o.changes } as StructureNode));
+    return changed ? ({ ...o, changes: { ...o.changes, status: "done" } } as Op) : o;
+  });
 }

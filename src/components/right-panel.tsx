@@ -5,7 +5,7 @@ import { Plus, Copy, Check, Download, Sparkles, MousePointerClick, MessageCircle
 import clsx from "clsx";
 import type { ProjectDetailDto, VersionDto, SuggestionDto, ClarifySessionDto, DraftDto } from "@/lib/dto";
 import type { PromptFormat, StructureNode, NodeType } from "@/lib/types";
-import { NODE_TYPES } from "@/lib/types";
+import { NODE_TYPES, acceptanceOf } from "@/lib/types";
 import { descendantIds, makeNodeId, removeNodeFromWork } from "@/lib/edit-ops";
 import { splitPromptFiles } from "@/lib/prompt-files";
 import { statusOf, diffCounts } from "@/lib/diff";
@@ -464,9 +464,17 @@ function DetailTab({ detail, currentVersion, prevVersion, selectedNodeId, canEdi
           </div>
           <p className="mt-0.5 text-[10px] uppercase tracking-wide" style={{ color: meta.color }}>{meta.label}</p>
           <p className="mt-2 text-xs text-fg/90">{node.description || "Açıklama yok."}</p>
+          {acceptanceOf(node).length > 0 && (
+            <div className="mt-2" data-testid="node-acceptance">
+              <p className="text-[10px] font-semibold uppercase tracking-wide text-muted">Kabul ölçütleri</p>
+              <ul className="mt-0.5 list-disc space-y-0.5 pl-4 text-xs text-fg/90">
+                {acceptanceOf(node).map((c, i) => <li key={i}>{c}</li>)}
+              </ul>
+            </div>
+          )}
           <div className="mt-2 flex flex-wrap gap-1">
             <Badge>Öncelik: {PRIORITY_LABEL[node.priority]}</Badge>
-            <Badge>Durum: {STATUS_LABEL[node.status]}</Badge>
+            <Badge tone={node.status === "verified" ? "verified" : "neutral"}>Durum: {STATUS_LABEL[node.status]}</Badge>
             <Badge className="font-mono">{node.id}</Badge>
             {node.parentId && <Badge>Ebeveyn: {node.parentId}</Badge>}
           </div>
@@ -525,6 +533,7 @@ function DetailTab({ detail, currentVersion, prevVersion, selectedNodeId, canEdi
 }
 
 const PRIORITY_VALUES = ["low", "medium", "high"] as const;
+/** "Doğrulandı" (verified) elle seçilemez: yalnız testler geçince uygulama atar (T-04). */
 const STATUS_VALUES = ["planned", "in_progress", "done"] as const;
 
 /** U-01: seçili düğümün alanlarını düzenler; değişiklikler istemcide birikir, sürüm yalnız Kaydet ile yazılır. */
@@ -537,7 +546,9 @@ function NodeEditor({ node, nodes, baseNodes, isNew, onChange, onSelect }: {
   const [childTitle, setChildTitle] = useState("");
   const isRoot = node.parentId === null;
   const old = baseNodes.find((n) => n.id === node.id);
-  const dirty = !old || (["parentId", "type", "title", "description", "priority", "status"] as const).some((f) => old[f] !== node[f]);
+  const dirty = !old || (["parentId", "type", "title", "description", "priority", "status"] as const).some((f) => old[f] !== node[f]) || JSON.stringify(acceptanceOf(old)) !== JSON.stringify(acceptanceOf(node));
+  const criteria = acceptanceOf(node);
+  const setCriteria = (list: string[]) => set({ acceptance: list });
   const set = (patch: Partial<StructureNode>) => onChange(nodes.map((n) => (n.id === node.id ? { ...n, ...patch } : n)));
   const blocked = new Set([node.id, ...descendantIds(nodes, node.id)]);
 
@@ -600,6 +611,17 @@ function NodeEditor({ node, nodes, baseNodes, isNew, onChange, onSelect }: {
             <span className="text-[10px] font-medium text-muted">Açıklama</span>
             <Textarea rows={4} className="py-1 text-xs" value={node.description} onChange={(e) => set({ description: e.target.value })} />
           </label>
+          <div className="space-y-1" data-testid="criteria-editor">
+            <span className="text-[10px] font-medium text-muted">Kabul ölçütleri (her satır sınanabilir bir madde: girdi/koşul ve beklenen sonuç)</span>
+            {criteria.map((c, i) => (
+              <div key={i} className="flex gap-1">
+                <Input className="py-1 text-xs" value={c} placeholder="Örn. Boş başlıkla kayıt denenirse hata gösterilir" onChange={(e) => setCriteria(criteria.map((x, j) => (j === i ? e.target.value : x)))} />
+                <Button size="sm" variant="ghost" aria-label="Ölçütü sil" onClick={() => setCriteria(criteria.filter((_, j) => j !== i))}><Trash2 className="h-3 w-3" /></Button>
+              </div>
+            ))}
+            <Button size="sm" variant="subtle" onClick={() => setCriteria([...criteria, ""])}><Plus className="h-3 w-3" /> Ölçüt ekle</Button>
+            {node.status === "verified" && <p className="text-[10px] text-modified">Başlık, açıklama, tür ya da ölçütler değişirse "Doğrulandı" durumu "Tamamlandı"ya düşer.</p>}
+          </div>
           <div className="grid grid-cols-2 gap-2">
             <label className="block space-y-0.5">
               <span className="text-[10px] font-medium text-muted">Öncelik</span>
@@ -611,6 +633,7 @@ function NodeEditor({ node, nodes, baseNodes, isNew, onChange, onSelect }: {
               <span className="text-[10px] font-medium text-muted">Durum</span>
               <Select className="w-full py-1 text-xs" value={node.status} onChange={(e) => set({ status: e.target.value as StructureNode["status"] })}>
                 {STATUS_VALUES.map((v) => <option key={v} value={v}>{STATUS_LABEL[v]}</option>)}
+                {node.status === "verified" && <option value="verified" disabled>{STATUS_LABEL.verified} (yalnız testle)</option>}
               </Select>
             </label>
             <label className="block space-y-0.5">

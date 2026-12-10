@@ -81,6 +81,7 @@ function StudioNode({ data }: NodeProps) {
           {status === "removed" && <Badge tone="removed">- Kaldırıldı</Badge>}
           {coding && <Badge tone="accent" className="animate-pulse"><Spinner className="h-2.5 w-2.5" /> Yazılıyor</Badge>}
           {!coding && snode.status === "done" && status !== "removed" && <Badge tone="added">✓ Yapıldı</Badge>}
+          {!coding && snode.status === "verified" && status !== "removed" && <Badge tone="verified">✓✓ Doğrulandı</Badge>}
         </span>
       </div>
       <p className="mt-1 line-clamp-2 text-xs font-semibold leading-snug text-fg">{snode.title}</p>

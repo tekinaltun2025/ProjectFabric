@@ -1,5 +1,5 @@
 import { buildDeltaInput, type DeltaInput } from "../delta";
-import { emptyStructure, type Structure, type StructureNode } from "../types";
+import { acceptanceOf, emptyStructure, type Structure, type StructureNode } from "../types";
 
 /**
  * K-05 görev metni: LLM'siz, sabit Markdown şablonu. Girdi buildDeltaInput çıktısıdır.
@@ -19,14 +19,34 @@ export interface TaskText {
 }
 
 const line = (s: string) => s.replace(/\r?\n/g, " ").trim();
-const nodeLine = (n: StructureNode) =>
-  `- \`${n.id}\` (${n.type}, öncelik: ${n.priority}, durum: ${n.status}${n.parentId ? `, üst: \`${n.parentId}\`` : ""}) **${line(n.title)}**${n.description ? ` — ${line(n.description)}` : ""}`;
+const criteriaLines = (n: StructureNode) => acceptanceOf(n).map((c) => `  - Kabul ölçütü: ${line(c)}`);
+const nodeLines = (n: StructureNode) => [
+  `- \`${n.id}\` (${n.type}, öncelik: ${n.priority}, durum: ${n.status}${n.parentId ? `, üst: \`${n.parentId}\`` : ""}) **${line(n.title)}**${n.description ? ` — ${line(n.description)}` : ""}`,
+  ...criteriaLines(n),
+];
 
 const FIELDS = ["title", "description", "type", "priority", "status", "parentId"] as const;
+
+/** Sonuç bloğunun biçimi (T-02): görev metni ve düzeltme turu metni aynı bloğu ister. */
+export function resultBlockInstructions(): string[] {
+  return [
+    "## Bitirirken",
+    "",
+    "İş bitince çıktının EN SONUNA şu bloğu yaz. `done` listesine yalnız bu görevde yukarıda geçen ve tamamladığın düğümlerin kimliklerini koy. `tests` alanında her düğüm kimliği için o düğümün ölçütlerini kapsayan otomatik testlerin ADLARINI yaz; otomatik sınanamayan ölçütleri `manual` listesinde düğüm kimliğiyle ve ölçüt metniyle bildir (örn. görsel/ekran kontrolleri):",
+    "",
+    RESULT_START,
+    '{"done": ["dugum-id", …], "notes": "kısa not", "tests": {"dugum-id": ["test adı", …]}, "manual": [{"nodeId": "dugum-id", "text": "elle sınanacak ölçüt"}]}',
+    RESULT_END,
+    "",
+    "Not: Uygulama test komutunu SENİN beyanına bakmadan kendisi çalıştırır; sonuç yalnız komutun çıkış kodundan okunur.",
+    "",
+  ];
+}
 
 export function buildTaskText(prev: Structure | null, next: Structure, projectTitle: string): TaskText {
   const d: DeltaInput = buildDeltaInput(prev ?? emptyStructure(projectTitle), next);
   const nodeIds = [...d.added.nodes.map((n) => n.id), ...d.modified.nodes.map((c) => c.after.id)];
+  const withCriteria = [...d.added.nodes, ...d.modified.nodes.map((c) => c.after)].filter((n) => acceptanceOf(n).length > 0);
   const empty = d.counts.added + d.counts.modified + d.counts.removed === 0 && !d.overview.changed;
   const out: string[] = [];
   out.push(`# Görev: ${line(projectTitle)}`, "");
@@ -46,12 +66,15 @@ export function buildTaskText(prev: Structure | null, next: Structure, projectTi
     if (ov.targetAudience) out.push(`- Hedef kitle: ${line(ov.targetAudience)}`);
     out.push("");
   }
-  if (d.added.nodes.length) out.push("## Eklenecek düğümler", "", ...d.added.nodes.map(nodeLine), "");
+  if (d.added.nodes.length) out.push("## Eklenecek düğümler", "", ...d.added.nodes.flatMap(nodeLines), "");
   if (d.modified.nodes.length) {
     out.push("## Değişen düğümler", "");
     for (const c of d.modified.nodes) {
       const diffs = FIELDS.filter((f) => c.before[f] !== c.after[f]).map((f) => `${f}: "${line(String(c.before[f] ?? ""))}" → "${line(String(c.after[f] ?? ""))}"`);
+      const accChanged = JSON.stringify(acceptanceOf(c.before)) !== JSON.stringify(acceptanceOf(c.after));
+      if (accChanged) diffs.push("kabul ölçütleri değişti (güncel liste aşağıda)");
       out.push(`- \`${c.after.id}\` **${line(c.after.title)}** — ${diffs.join("; ")}`);
+      out.push(...criteriaLines(c.after));
     }
     out.push("");
   }
@@ -61,16 +84,19 @@ export function buildTaskText(prev: Structure | null, next: Structure, projectTi
   if (td.length) out.push("## Teknik kararlar", "", ...td.map((t) => `- **${line(t.title)}**${t.rationale ? ` — ${line(t.rationale)}` : ""}`), "");
   if (d.removed.techDecisions.length) out.push("## Kaldırılan teknik kararlar", "", ...d.removed.techDecisions.map((t) => `- ${line(t.title)}`), "");
   out.push("## Mevcut yapı (yalnız bağlam)", "", ...d.context.map((n) => `- \`${n.id}\` (${n.type}) ${line(n.title)}`), "");
-  out.push(
-    "## Bitirirken",
-    "",
-    "İş bitince çıktının EN SONUNA şu bloğu yaz. `done` listesine yalnız bu görevde yukarıda geçen ve tamamladığın düğümlerin kimliklerini koy:",
-    "",
-    RESULT_START,
-    '{"done": ["dugum-id", …], "notes": "kısa not"}',
-    RESULT_END,
-    ""
-  );
+  if (withCriteria.length) {
+    out.push(
+      "## Test yazma kuralları",
+      "",
+      "- Yukarıda kabul ölçütü olan her düğüm için, HER ölçüt başına en az bir otomatik test yaz.",
+      "- Her testin adında (ya da açıklamasında) ilgili düğümün kimliği aynen geçsin (örn. `ozl-fatura: gecikme faizi eklenir`).",
+      "- Otomatik sınanamayan ölçütleri uydurma testle geçiştirme; sonuç bloğundaki `manual` listesinde ayrıca bildir.",
+      "- Var olan testleri SİLME, gevşetme, atlama ya da devre dışı bırakma; yalnız yenilerini ekle.",
+      "- Test komutunu uygulama çalıştıracak; testlerin başsız, sessiz ve çıkış koduyla sonuç veren biçimde çalışmasını sağla.",
+      ""
+    );
+  }
+  out.push(...resultBlockInstructions());
   return { text: out.join("\n"), nodeIds, empty, counts: d.counts };
 }
 
@@ -78,6 +104,10 @@ export interface ParsedResult {
   found: boolean;
   done: string[];
   notes: string;
+  /** T-02: düğüm kimliği -> o düğümü kapsayan test adları. */
+  tests: Record<string, string[]>;
+  /** T-02: otomatik sınanamayan, elle kontrol edilecek maddeler. */
+  manual: { nodeId: string; text: string }[];
 }
 
 /**
@@ -86,15 +116,33 @@ export interface ParsedResult {
  */
 export function parseResultBlock(output: string, allowed: Iterable<string>): ParsedResult {
   const ok = new Set(allowed);
-  const empty: ParsedResult = { found: false, done: [], notes: "" };
+  const empty: ParsedResult = { found: false, done: [], notes: "", tests: {}, manual: [] };
   const re = /<<<PROJE-EVRIM-SONUC([\s\S]*?)PROJE-EVRIM-SONUC>>>/g;
   let last: string | null = null;
   for (let m = re.exec(output); m; m = re.exec(output)) last = m[1];
   if (last === null) return empty;
   try {
-    const j = JSON.parse(last.trim()) as { done?: unknown; notes?: unknown };
+    const j = JSON.parse(last.trim()) as { done?: unknown; notes?: unknown; tests?: unknown; manual?: unknown };
     const done = Array.isArray(j.done) ? [...new Set(j.done.filter((x): x is string => typeof x === "string" && ok.has(x)))] : [];
-    return { found: true, done, notes: typeof j.notes === "string" ? j.notes.slice(0, 2000) : "" };
+    // Eski biçimde (yalnız done/notes) `tests` ve `manual` yoktur; bozuk ya da bilinmeyen kimlikler sessizce atılır.
+    const tests: Record<string, string[]> = {};
+    if (j.tests && typeof j.tests === "object" && !Array.isArray(j.tests)) {
+      for (const [id, names] of Object.entries(j.tests as Record<string, unknown>)) {
+        if (!ok.has(id) || !Array.isArray(names)) continue;
+        const list = [...new Set(names.filter((x): x is string => typeof x === "string" && x.trim() !== "").map((x) => x.trim().slice(0, 300)))].slice(0, 100);
+        if (list.length > 0) tests[id] = list;
+      }
+    }
+    const manual: { nodeId: string; text: string }[] = [];
+    if (Array.isArray(j.manual)) {
+      for (const m of j.manual as unknown[]) {
+        const o = m as { nodeId?: unknown; text?: unknown } | null;
+        if (o && typeof o.nodeId === "string" && ok.has(o.nodeId) && typeof o.text === "string" && o.text.trim() !== "" && manual.length < 200) {
+          manual.push({ nodeId: o.nodeId, text: o.text.trim().slice(0, 500) });
+        }
+      }
+    }
+    return { found: true, done, notes: typeof j.notes === "string" ? j.notes.slice(0, 2000) : "", tests, manual };
   } catch {
     return empty;
   }

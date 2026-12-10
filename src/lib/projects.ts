@@ -16,7 +16,7 @@ import { chatCompletion, LlmError } from "./llm/client";
 import { chatJson } from "./llm/json";
 import { reportStage, runWithStageReporter } from "./llm/stage";
 import { patchResultSchema, validatePatch, resolveStructure, removalsOf, removalKey, applyOps, OpsError, type Op, type StoredPatch } from "./ops";
-import { editSummary } from "./edit-ops";
+import { demoteVerified, editSummary } from "./edit-ops";
 import { buildDeltaInput } from "./delta";
 import {
   buildIterateMessages,
@@ -445,7 +445,13 @@ export function revertToVersion(projectId: string, versionNumber: number, userId
  * U-01 elle düzenleme: kullanıcının yaması (applyOps) LLM'siz, taslaksız tek yeni sürüm olur.
  * Kullanıcının kendi silmesi doğrudan uygulanır (silme koruması yalnız model içindir).
  */
-export function editProject(projectId: string, ops: Op[], overview: OverviewPatch | undefined, userId: string = GUEST_USER_ID): Promise<VersionDto> {
+export function editProject(
+  projectId: string,
+  ops: Op[],
+  overview: OverviewPatch | undefined,
+  userId: string = GUEST_USER_ID,
+  opts: { allowVerified?: boolean } = {}
+): Promise<VersionDto> {
   return withProjectLock(projectId, async () => {
     const db = getDb();
     const p = getProjectRow(projectId, userId);
@@ -453,9 +459,14 @@ export function editProject(projectId: string, ops: Op[], overview: OverviewPatc
     const latest = getLatestVersion(projectId);
     if (!latest) throw new ApiError("Düzenlemek için önce projede bir sürüm olmalı.", 400);
     const prev = JSON.parse(latest.structureJson) as Structure;
+    // T-04: "Doğrulandı" yalnız testler geçince uygulama tarafından atanır; elle (ya da HTTP ile) seçilemez.
+    if (!opts.allowVerified) {
+      const bad = ops.some((o) => o.kind === "node" && ((o.op === "add" && o.item.status === "verified") || (o.op === "update" && o.changes.status === "verified")));
+      if (bad) throw new ApiError("Durum \"Doğrulandı\" elle seçilemez; yalnız testler geçince atanır.", 400);
+    }
     let structure: Structure;
     try {
-      structure = normalizeStructure(applyOps(prev, ops, overview), p.title);
+      structure = normalizeStructure(applyOps(prev, demoteVerified(prev, ops), overview), p.title);
     } catch (err) {
       if (err instanceof OpsError) throw new ApiError(err.message, 400);
       throw err;

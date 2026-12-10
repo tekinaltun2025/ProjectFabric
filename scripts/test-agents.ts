@@ -286,7 +286,8 @@ async function main() {
   assert.deepEqual(first.nodeIds.sort(), ["mod-a", "ozl-b"]);
   assert.ok(!first.empty);
   assert.match(first.text, /ilk kodlama/);
-  assert.match(first.text, /<<<PROJE-EVRIM-SONUC\n\{"done": \["dugum-id", …\], "notes": "kısa not"\}\nPROJE-EVRIM-SONUC>>>\n$/);
+  // T-02: sonuç bloğu genişledi (tests/manual); eski biçim ayrıştırıcıda hâlâ geçerli
+  assert.match(first.text, /<<<PROJE-EVRIM-SONUC\n\{"done": \["dugum-id", …\], "notes": "kısa not", "tests": \{"dugum-id": \["test adı", …\]\}, "manual": \[\{"nodeId": "dugum-id", "text": "elle sınanacak ölçüt"\}\]\}\nPROJE-EVRIM-SONUC>>>\n\nNot: [^\n]*çıkış kodundan okunur\.\n$/);
   const s2: Structure = JSON.parse(JSON.stringify(s1));
   s2.nodes.find((n) => n.id === "ozl-b")!.title = "B özelliği v2";
   s2.nodes.push({ id: "ozl-c", parentId: "root", type: "feature", title: "C", description: "", priority: "low", status: "planned" });
@@ -298,14 +299,19 @@ async function main() {
   assert.ok(buildTaskText(s1, s1, "Proje X").empty);
   const ids = ["a", "b"];
   const blk = (j: string) => `<<<PROJE-EVRIM-SONUC\n${j}\nPROJE-EVRIM-SONUC>>>`;
-  assert.deepEqual(parseResultBlock(`x\n${blk('{"done":["a","zzz","a"],"notes":"n"}')}\n`, ids), { found: true, done: ["a"], notes: "n" });
-  assert.deepEqual(parseResultBlock(`${blk('{"done":["a"]}')}\nsonra\n${blk('{"done":["b"],"notes":"son"}')}`, ids), { found: true, done: ["b"], notes: "son" }, "SON blok okunur");
+  assert.deepEqual(parseResultBlock(`x\n${blk('{"done":["a","zzz","a"],"notes":"n"}')}\n`, ids), { found: true, done: ["a"], notes: "n", tests: {}, manual: [] }, "eski biçim (tests/manual yok) hâlâ ayrıştırılır");
+  assert.deepEqual(parseResultBlock(`${blk('{"done":["a"]}')}\nsonra\n${blk('{"done":["b"],"notes":"son"}')}`, ids), { found: true, done: ["b"], notes: "son", tests: {}, manual: [] }, "SON blok okunur");
   for (const bad of ["", "blok yok", blk("{bozuk"), blk('{"done":"a"}').replace("a", "a"), "<<<PROJE-EVRIM-SONUC {}"]) {
     const r = parseResultBlock(bad, ids);
     assert.deepEqual(r.done, [], `bozuk girdi: ${bad.slice(0, 20)}`);
   }
   assert.deepEqual(parseResultBlock(`${blk('{"done":["a"]}')}\n${blk("{bozuk")}`, ids).done, [], "son blok bozuksa boş");
   assert.deepEqual(parseResultBlock(blk('{"done":[1,null,"b"]}'), ids).done, ["b"]);
+  // T-02: genişletilmiş blok
+  const ext = parseResultBlock(blk(JSON.stringify({ done: ["a"], notes: "n", tests: { a: ["a: ölçüt bir", " a: ölçüt iki ", "", 5], zzz: ["x"], b: "dizi değil" }, manual: [{ nodeId: "b", text: "ekranı gözle" }, { nodeId: "zzz", text: "bilinmeyen" }, { nodeId: "a" }, "x"] })), ids);
+  assert.deepEqual(ext.tests, { a: ["a: ölçüt bir", "a: ölçüt iki"] }, "bilinmeyen kimlik, boş ve sayı atılır");
+  assert.deepEqual(ext.manual, [{ nodeId: "b", text: "ekranı gözle" }]);
+  assert.deepEqual(parseResultBlock(blk('{"done":["a"],"tests":"x","manual":5}'), ids).tests, {}, "bozuk tests/manual hata vermez");
   console.log("PASS K-05: ilk çalıştırma tüm yapı, fark yalnız değişenler, sabit sonuç talimatı; ayrıştırıcı son blok / bilinmeyen kimlik / bozuk");
 
   // --- K-04 açılış kurtarması ---

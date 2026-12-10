@@ -1,4 +1,4 @@
-import type { Structure, StructureNode, StructureEdge, TechDecision } from "./types";
+import { acceptanceOf, type Structure, type StructureNode, type StructureEdge, type TechDecision } from "./types";
 
 /**
  * Deterministik proje farkı.
@@ -24,8 +24,14 @@ export interface ProjectDiff {
 
 export type DiffStatus = "added" | "modified" | "removed" | "unchanged";
 
-function nodeFingerprint(n: StructureNode): string {
-  return JSON.stringify([n.parentId, n.type, n.title, n.description, n.priority, n.status]);
+/**
+ * T-01: `acceptance` alanı eski sürümlerde yoktur; eksik alan ile `[]` AYNI parmak izini verir, böylece eski bir
+ * sürümle karşılaştırmada tüm düğümler "değişti" görünmez. Boş ölçüt dizisi parmak izine hiç girmez.
+ */
+export function nodeFingerprint(n: StructureNode): string {
+  const base: unknown[] = [n.parentId, n.type, n.title, n.description, n.priority, n.status];
+  const acc = acceptanceOf(n);
+  return JSON.stringify(acc.length > 0 ? [...base, acc] : base);
 }
 function edgeFingerprint(e: StructureEdge): string {
   return JSON.stringify([e.source, e.target, e.label]);

@@ -1,5 +1,5 @@
 import { computeProjectDiff } from "./diff";
-import type { Structure, StructureNode, StructureEdge, TechDecision, Overview } from "./types";
+import { acceptanceOf, type Structure, type StructureNode, type StructureEdge, type TechDecision, type Overview } from "./types";
 
 /**
  * U-04: iki sürüm arasındaki fark promptunun GİRDİSİ (LLM'siz, saf). Faz 4 ("Kodla") aynı işlevi kullanır.
@@ -26,8 +26,10 @@ export interface DeltaInput {
 
 export function buildDeltaInput(from: Structure, to: Structure): DeltaInput {
   const diff = computeProjectDiff(from, to);
-  const fromNodes = new Map(from.nodes.map((n) => [n.id, n]));
-  const toNodes = new Map(to.nodes.map((n) => [n.id, n]));
+  // T-01: ölçütler fark girdisinde görünür; eski sürümlerde eksik alan `[]` olarak gösterilir (ikisi aynı sayılır).
+  const withAcc = (n: StructureNode): StructureNode => ({ ...n, acceptance: acceptanceOf(n) });
+  const fromNodes = new Map(from.nodes.map((n) => [n.id, withAcc(n)]));
+  const toNodes = new Map(to.nodes.map((n) => [n.id, withAcc(n)]));
   const fromEdges = new Map(from.edges.map((e) => [e.id, e]));
   const toEdges = new Map(to.edges.map((e) => [e.id, e]));
   const fromTd = new Map(from.techDecisions.map((t) => [t.id, t]));

@@ -52,6 +52,8 @@ const CHANGES_SCHEMA: Record<OpKind, z.ZodTypeAny> = {
     description: z.string().optional(),
     priority: prioritySchema.optional(),
     status: nodeStatusSchema.optional(),
+    /** Tam liste olarak değişir (kısmi ekleme/çıkarma yok). */
+    acceptance: z.array(z.string()).optional(),
   }),
   edge: z.object({
     source: z.string().min(1).optional(),
@@ -194,10 +196,31 @@ function stripUndefined<T extends object>(o: T): T {
   return Object.fromEntries(Object.entries(o).filter(([, v]) => v !== undefined)) as T;
 }
 
-/** Modelin işlemlerini `base` üzerinde dener; geçersizse hata fırlatır (chatJson onarım turuna döner). */
+/** T-01: bu türlerde yeni eklenen düğümler 2-4 somut kabul ölçütüyle gelmelidir. */
+export const ACCEPTANCE_REQUIRED_TYPES = ["feature", "rule", "screen"] as const;
+export const MIN_CRITERIA = 2;
+const MIN_CRITERION_LEN = 8;
+
+/**
+ * Modelin işlemlerini `base` üzerinde dener; geçersizse hata fırlatır (chatJson onarım turuna döner).
+ * Ek kurallar (yalnız modele uygulanır, elle düzenlemeye değil): model `verified` durumunu atayamaz (yalnız test geçince
+ * uygulama atar); feature/rule/screen eklerken en az 2 ölçüt (boş ya da çok kısa madde sayılmaz) zorunludur.
+ */
 export function validatePatch(base: Structure, patch: Pick<PatchResult, "ops" | "overview">): void {
   const hasOverview = !!patch.overview && Object.values(patch.overview).some((v) => v !== undefined);
   if (patch.ops.length === 0 && !hasOverview) throw new Error("ops boş ve overview yok: hiçbir değişiklik üretilmedi");
+  const problems: string[] = [];
+  patch.ops.forEach((o, i) => {
+    if (o.kind !== "node" || o.op === "remove") return;
+    const label = `ops[${i}] düğüm "${opId(o)}"`;
+    const status = o.op === "add" ? o.item.status : o.changes.status;
+    if (status === "verified") problems.push(`${label}: "verified" durumunu sen atayamazsın (yalnız testler geçince uygulama atar)`);
+    if (o.op === "add" && (ACCEPTANCE_REQUIRED_TYPES as readonly string[]).includes(o.item.type)) {
+      const good = (o.item.acceptance ?? []).filter((c) => c.trim().length >= MIN_CRITERION_LEN);
+      if (good.length < MIN_CRITERIA) problems.push(`${label}: ${o.item.type} düğümü en az ${MIN_CRITERIA} somut kabul ölçütüyle (acceptance dizisi; girdi/koşul ve beklenen sonuç) eklenmeli`);
+    }
+  });
+  if (problems.length) throw new OpsError(problems);
   applyOps(base, patch.ops, patch.overview);
 }
 

@@ -4,7 +4,7 @@ import { useEffect, useMemo, useState } from "react";
 import { Boxes, Puzzle, Database, Plug, Scale, Monitor, ArrowRight, GitCompareArrows } from "lucide-react";
 import clsx from "clsx";
 import type { VersionDto } from "@/lib/dto";
-import type { Structure, StructureNode, NodeType } from "@/lib/types";
+import { acceptanceOf, type Structure, type StructureNode, type NodeType } from "@/lib/types";
 import { computeProjectDiff, statusOf, diffCounts, type ProjectDiff } from "@/lib/diff";
 import { NODE_TYPE_META, PRIORITY_LABEL, STATUS_LABEL } from "@/lib/node-meta";
 import { Badge, Select } from "./ui";
@@ -137,11 +137,16 @@ function TreeView({ version }: { version: VersionDto }) {
             {st === "modified" && <Badge tone="modified">~ Güncellendi</Badge>}
             <span className="ml-auto flex gap-1">
               <Badge>{PRIORITY_LABEL[n.priority]}</Badge>
-              <Badge>{STATUS_LABEL[n.status]}</Badge>
+              <Badge tone={n.status === "verified" ? "verified" : "neutral"}>{STATUS_LABEL[n.status]}</Badge>
               <Badge className="font-mono">{n.id}</Badge>
             </span>
           </div>
           {n.description && <p className="mt-1 text-xs text-muted">{n.description}</p>}
+          {acceptanceOf(n).length > 0 && (
+            <ul className="mt-1 list-disc space-y-0.5 pl-4 text-[11px] text-muted" data-testid="tree-acceptance">
+              {acceptanceOf(n).map((c, i) => <li key={i}>{c}</li>)}
+            </ul>
+          )}
         </div>
         {(children.get(n.id) ?? []).map((c) => renderNode(c, depth + 1))}
       </div>

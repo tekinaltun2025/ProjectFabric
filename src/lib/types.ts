@@ -17,7 +17,7 @@ export type NodeType = z.infer<typeof nodeTypeSchema>;
 export const prioritySchema = z.enum(["low", "medium", "high"]);
 export type Priority = z.infer<typeof prioritySchema>;
 
-export const nodeStatusSchema = z.enum(["planned", "in_progress", "done"]);
+export const nodeStatusSchema = z.enum(["planned", "in_progress", "done", "verified"]);
 export type NodeStatus = z.infer<typeof nodeStatusSchema>;
 
 export const structureNodeSchema = z.object({
@@ -28,8 +28,14 @@ export const structureNodeSchema = z.object({
   description: z.string().default(""),
   priority: prioritySchema.default("medium"),
   status: nodeStatusSchema.default("planned"),
+  /** T-01: kabul ölçütleri (sınanabilir maddeler). Eski sürümlerde alan yoktur; okurken `acceptanceOf` kullanın. */
+  acceptance: z.array(z.string()).default([]),
 });
-export type StructureNode = z.infer<typeof structureNodeSchema>;
+/**
+ * `acceptance` bilerek isteğe bağlı: eski sürümlerin kayıtlı JSON'unda alan yoktur (kayıtlar yeniden yazılmaz).
+ * Zod ile ayrıştırılan veride her zaman vardır (varsayılan []); okurken `acceptanceOf` kullanın.
+ */
+export type StructureNode = Omit<z.infer<typeof structureNodeSchema>, "acceptance"> & { acceptance?: string[] };
 
 export const structureEdgeSchema = z.object({
   id: z.string().min(1),
@@ -59,9 +65,12 @@ export const structureSchema = z.object({
   edges: z.array(structureEdgeSchema).default([]),
   techDecisions: z.array(techDecisionSchema).default([]),
 });
-export type Structure = z.infer<typeof structureSchema>;
+export type Structure = Omit<z.infer<typeof structureSchema>, "nodes"> & { nodes: StructureNode[] };
 
 export const ROOT_ID = "root";
+
+/** Düğümün kabul ölçütleri; eski sürümlerde alan yoksa boş dizi (JSON.parse ile okunan ham veri güvenli). */
+export const acceptanceOf = (n: { acceptance?: string[] }): string[] => n.acceptance ?? [];
 
 /** İlk versiyon öncesi boş yapı: yalnızca kök proje düğümü. */
 export function emptyStructure(projectTitle: string): Structure {
@@ -76,6 +85,7 @@ export function emptyStructure(projectTitle: string): Structure {
         description: "Proje kökü",
         priority: "high",
         status: "planned",
+        acceptance: [],
       },
     ],
     edges: [],
@@ -108,6 +118,7 @@ export function normalizeStructure(s: Structure, projectTitle: string): Structur
       description: "Proje kökü",
       priority: "high",
       status: "planned",
+      acceptance: [],
     };
     nodes.unshift(root);
     seen.add(ROOT_ID);

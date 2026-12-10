@@ -54,7 +54,7 @@ export function Button({ variant = "subtle", size = "md", busy, className, child
   );
 }
 
-export function Badge({ tone = "neutral", children, className }: { tone?: "neutral" | "added" | "modified" | "removed" | "accent"; children: ReactNode; className?: string }) {
+export function Badge({ tone = "neutral", children, className }: { tone?: "neutral" | "added" | "modified" | "removed" | "accent" | "verified"; children: ReactNode; className?: string }) {
   return (
     <span
       className={clsx(
@@ -64,6 +64,7 @@ export function Badge({ tone = "neutral", children, className }: { tone?: "neutr
         tone === "modified" && "bg-modified/15 text-modified border border-modified/40",
         tone === "removed" && "bg-removed/15 text-removed border border-removed/40",
         tone === "accent" && "bg-accent/15 text-accent2 border border-accent/40",
+        tone === "verified" && "bg-emerald-500/20 text-emerald-300 border border-emerald-400/60",
         className
       )}
     >

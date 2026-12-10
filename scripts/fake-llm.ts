@@ -11,6 +11,8 @@
  *   ops-remove  : iterasyon yanıtı bir düğüm ekler VE mevcut son kök-dışı düğümü siler,
  *   ops-update  : iterasyon yanıtı mevcut ilk kök-dışı düğümün yalnız açıklamasını günceller,
  *   ops-bad-then-valid : ilk iterasyon yanıtı bilinmeyen ID'yi günceller (anlamsal hata), sonrakiler geçerli.
+ *   ops-feature       : iterasyon yanıtı iki kabul ölçütlü bir özellik düğümü ekler (T-01),
+ *   ops-feature-noacc : ilk iterasyon yanıtı ölçütsüz özellik ekler (onarım turuna gider), sonrakiler ölçütlü.
  *   tools-ok          : istekte `tools` varsa tool_calls döner (araç çağrısı DESTEKLEYEN model); diğer istekler "valid" gibi,
  *   tools-unsupported : istekte `tools` varsa HTTP 400 "does not support tools" döner (Ollama'nın verdiği hata gibi).
  *   (`valid` senaryosunda `tools` içeren istek düz metin yanıtlanır: araç çağırmayan model.)
@@ -19,8 +21,8 @@
  */
 import http from "node:http";
 
-export type Scenario = "valid" | "bad-json" | "flaky-503" | "empty" | "ops-remove" | "ops-update" | "ops-bad-then-valid" | "tools-ok" | "tools-unsupported";
-export const SCENARIOS: Scenario[] = ["valid", "bad-json", "flaky-503", "empty", "ops-remove", "ops-update", "ops-bad-then-valid", "tools-ok", "tools-unsupported"];
+export type Scenario = "valid" | "bad-json" | "flaky-503" | "empty" | "ops-remove" | "ops-update" | "ops-bad-then-valid" | "ops-feature" | "ops-feature-noacc" | "tools-ok" | "tools-unsupported";
+export const SCENARIOS: Scenario[] = ["valid", "bad-json", "flaky-503", "empty", "ops-remove", "ops-update", "ops-bad-then-valid", "ops-feature", "ops-feature-noacc", "tools-ok", "tools-unsupported"];
 
 export interface RecordedRequest {
   method: string;
@@ -74,6 +76,11 @@ function validContent(body: unknown, scenario: Scenario, served: number): string
     if (scenario === "ops-update" && others.length > 0) {
       ops.length = 0;
       ops.push({ op: "update", kind: "node", id: others[0].id, changes: { description: "Sahte güncelleme" } });
+    }
+    if (scenario === "ops-feature" || scenario === "ops-feature-noacc") {
+      ops.length = 0;
+      const acceptance = scenario === "ops-feature-noacc" && served === 1 ? [] : ["Geçerli girdiyle kayıt oluşturulur ve listede görünür", "Boş girdiyle kayıt reddedilir ve hata iletisi gösterilir"];
+      ops.push({ op: "add", kind: "node", item: { id: `ozl-sahte-${uid}`, parentId: "root", type: "feature", title: `Sahte özellik ${uid}`, description: "", priority: "medium", status: "planned", acceptance } });
     }
     if (scenario === "ops-bad-then-valid" && served === 1) ops.push({ op: "update", kind: "node", id: "yok-boyle-id", changes: { title: "x" } });
     return JSON.stringify({ changeSummary: `Sahte değişiklik ${id}`, overview: { summary: "Sahte özet" }, ops });

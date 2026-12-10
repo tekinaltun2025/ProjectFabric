@@ -19,8 +19,12 @@ DÜĞÜM ID KURALLARI (KESİNLİKLE UY):
 6. Her düğümün parentId'si yapıdaki geçerli bir düğüm ID'si olmalı (hiyerarşi: Kök -> Modüller -> Özellikler/Ekranlar/Veri Varlıkları/Entegrasyonlar/Kurallar). Aynı yanıtta eklediğin düğümü parentId olarak kullanabilirsin.
 7. Kenarların source ve target'ı geçerli düğüm ID'leri olmalı (aynı yanıtta eklenenler dahil); kendine dönen kenar yasak.
 8. type yalnızca şunlardan biri olabilir: module | feature | data_model | integration | rule | screen.
-9. priority: low | medium | high. status: planned | in_progress | done.
+9. priority: low | medium | high. status: planned | in_progress | done. "verified" durumunu ASLA sen atama; yalnız testler geçince uygulama atar.
 10. Aynı öğeye (aynı tür ve ID) yalnızca TEK işlem uygula; yeni bir düğümü hem add hem update etme, son değerleri add içinde ver.
+
+KABUL ÖLÇÜTÜ KURALLARI (acceptance):
+11. Yeni eklediğin her "feature", "rule" ve "screen" düğümüne "acceptance" dizisiyle 2-4 somut, otomatik ya da elle SINANABİLİR ölçüt yaz. Her ölçüt bir girdi/koşul ve beklenen sonucu içersin (örn. "Vadesi geçmiş bir kira kaydı için fatura oluşturulursa gecikme faizi eklenir ve toplam tutar güncellenir"). "Çalışmalı", "düzgün olmalı", "kullanıcı dostu olmalı" gibi boş ifadeler YASAK. Diğer türlerde (module, data_model, integration) acceptance isteğe bağlıdır.
+12. Mevcut düğümlere KENDİLİĞİNDEN ölçüt ekleme ya da ölçütlerini değiştirme (gereksiz "değişti" gürültüsü üretir); yalnız kullanıcının eklemesi açıkça ölçüt istiyorsa ya da bir düğümün anlamını zaten değiştiriyorsan, ilgili düğümün "acceptance" alanını update ile TAM LİSTE olarak ver.
 `.trim();
 
 export function buildIterateMessages(
@@ -36,10 +40,10 @@ ${ID_RULES}
 - Yalnızca geçerli bir JSON nesnesi yaz. Markdown, kod çiti, açıklama YASAK.
 - Şema: { "changeSummary": string, "overview"?: { "summary"?: string, "problem"?: string, "targetAudience"?: string }, "ops": Op[] }
 - Op biçimleri (op: add | update | remove, kind: node | edge | techDecision):
-  { "op": "add", "kind": "node", "item": { "id": string, "parentId": string|null, "type": string, "title": string, "description": string, "priority": string, "status": string } }
+  { "op": "add", "kind": "node", "item": { "id": string, "parentId": string|null, "type": string, "title": string, "description": string, "priority": string, "status": string, "acceptance": string[] } }
   { "op": "add", "kind": "edge", "item": { "id": string, "source": string, "target": string, "label": string } }
   { "op": "add", "kind": "techDecision", "item": { "id": string, "title": string, "rationale": string } }
-  { "op": "update", "kind": "node", "id": string, "changes": { YALNIZ değişen alanlar: parentId, type, title, description, priority, status } }
+  { "op": "update", "kind": "node", "id": string, "changes": { YALNIZ değişen alanlar: parentId, type, title, description, priority, status, acceptance (tam liste) } }
   { "op": "update", "kind": "edge", "id": string, "changes": { source, target, label alanlarından değişenler } }
   { "op": "update", "kind": "techDecision", "id": string, "changes": { title, rationale alanlarından değişenler } }
   { "op": "remove", "kind": "node" | "edge" | "techDecision", "id": string }
@@ -150,6 +154,7 @@ KURALLAR:
 - Promptu alan model projenin önceki sürümünü zaten kodlamış ve çalışan bir kod tabanı var. Ona açıkça söyle: YALNIZ bu farkı uygula; mevcut çalışan kodu yeniden yazma, yeniden düzenleme, silme.
 - Yalnızca girdide verilen eklenen, değişen ve kaldırılan öğeleri iş olarak listele. "Bağlam" bölümündeki düğümler iş DEĞİLDİR; yalnız yapıyı anlamak içindir, onlar için görev yazma.
 - Değişen öğelerde eski ve yeni değeri karşılaştırarak tam olarak neyin değiştiğini söyle.
+- Düğümlerde "acceptance" (kabul ölçütleri) varsa bunları aynen, görevin doğrulama maddeleri olarak taşı; her ölçüt için otomatik test yazılması gerektiğini belirt.
 - Kaldırılan öğeler için hangi kodun kaldırılacağını ya da kullanım dışı bırakılacağını belirt.
 - Etkilenen bağlantıları (kenarlar) ve ilgili teknik kararları ilgili görevlerde an.
 - Sonda doğrulama maddeleri ver: yalnız bu fark için test edilebilir kabul kriterleri.
