@@ -10,7 +10,8 @@ import { clientApi } from "@/lib/client-api";
 import { Button, Field, Input, Modal, Select, Spinner } from "./ui";
 import AgentSettings from "./agent-settings";
 
-export default function SettingsModal({ open, onOpenChange }: { open: boolean; onOpenChange: (v: boolean) => void }) {
+/** Ayarlar formu (model ve kod ajanı sekmeleri). Klasik pencere ve yeni tasarımın Ayarlar sayfası ortak kullanır; `open` false iken yüklemez. */
+export function SettingsForm({ open }: { open: boolean }) {
   const [form, setForm] = useState<Settings>({ provider: "gemini", baseUrl: PROVIDER_PRESETS.gemini.baseUrl, apiKey: "", modelName: PROVIDER_PRESETS.gemini.defaultModel, temperature: 0.3 });
   const [saved, setSaved] = useState<SettingsDto | null>(null);
   const [loading, setLoading] = useState(false);
@@ -72,7 +73,7 @@ export default function SettingsModal({ open, onOpenChange }: { open: boolean; o
   };
 
   return (
-    <Modal open={open} onOpenChange={onOpenChange} title="Ayarlar" wide>
+    <>
       <div className="mb-4 flex border-b border-edge">
         {([["llm", "Yapay zekâ modeli"], ["agent", "Kod ajanı"]] as const).map(([id, label]) => (
           <button
@@ -170,6 +171,14 @@ export default function SettingsModal({ open, onOpenChange }: { open: boolean; o
           </div>
         </div>
       )}
+    </>
+  );
+}
+
+export default function SettingsModal({ open, onOpenChange }: { open: boolean; onOpenChange: (v: boolean) => void }) {
+  return (
+    <Modal open={open} onOpenChange={onOpenChange} title="Ayarlar" wide>
+      <SettingsForm open={open} />
     </Modal>
   );
 }

@@ -1,5 +1,5 @@
-import Studio from "@/components/studio";
+import AppRoot from "@/components/app-root";
 
 export default function Page() {
-  return <Studio />;
+  return <AppRoot />;
 }

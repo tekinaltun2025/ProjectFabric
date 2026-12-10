@@ -11,17 +11,16 @@ import {
   Position,
   useNodesState,
   useEdgesState,
-  type Node,
   type Edge,
   type NodeProps,
 } from "@xyflow/react";
 import "@xyflow/react/dist/style.css";
-import dagre from "@dagrejs/dagre";
+import { buildFlowLayout, type StudioFlowNode, type StudioNodeData } from "./flow-layout";
 import { Boxes, Puzzle, Database, Plug, Scale, Monitor } from "lucide-react";
 import { Spinner } from "./ui";
 import type { VersionDto } from "@/lib/dto";
-import type { StructureNode, NodeType } from "@/lib/types";
-import { statusOf, type DiffStatus } from "@/lib/diff";
+import type { NodeType } from "@/lib/types";
+import type { DiffStatus } from "@/lib/diff";
 import { NODE_TYPE_META } from "@/lib/node-meta";
 import { Badge } from "./ui";
 
@@ -36,17 +35,6 @@ const TYPE_ICON: Record<NodeType, typeof Boxes> = {
 
 const NODE_W = 232;
 const NODE_H = 88;
-
-type StudioNodeData = {
-  snode: StructureNode;
-  status: DiffStatus;
-  isSelected: boolean;
-  /** Kod ajanı şu an bu düğümü yazıyor (Faz 4). */
-  coding: boolean;
-  /** T-06: daha önce doğrulanmış ama testi şimdi kalıyor (görsel katman). */
-  broken: boolean;
-};
-type StudioFlowNode = Node<StudioNodeData, "studio">;
 
 const DIFF_BORDER: Record<DiffStatus, string> = {
   added: "#22c55e",
@@ -114,90 +102,21 @@ interface Props {
 export default function FlowMap(p: Props) {
   const codingSet = useMemo(() => new Set(p.codingIds ?? []), [p.codingIds]);
   const brokenSet = useMemo(() => new Set(p.brokenIds ?? []), [p.brokenIds]);
-  const layout = useMemo(() => {
-    const structure = p.version.structure;
-    const diff = p.version.diff;
-    const displayNodes: { snode: StructureNode; status: DiffStatus }[] = structure.nodes.map((n) => ({
-      snode: n,
-      status: statusOf(diff, "nodes", n.id),
-    }));
-    // Kaldırılan hayalet düğümler (önceki versiyondan), toggle ile gizlenebilir.
-    if (p.showRemoved && p.prevVersion) {
-      const currentIds = new Set(structure.nodes.map((n) => n.id));
-      for (const n of p.prevVersion.structure.nodes) {
-        if (!currentIds.has(n.id)) displayNodes.push({ snode: n, status: "removed" });
-      }
-    }
-
-    const g = new dagre.graphlib.Graph();
-    g.setGraph({ rankdir: "TB", nodesep: 48, ranksep: 76, marginx: 24, marginy: 24 });
-    g.setDefaultEdgeLabel(() => ({}));
-    for (const { snode } of displayNodes) g.setNode(snode.id, { width: NODE_W, height: NODE_H });
-
-    const rfEdges: Edge[] = [];
-    const displayIds = new Set(displayNodes.map((d) => d.snode.id));
-
-    // Hiyerarşi kenarları (ebeveyn -> çocuk)
-    for (const { snode, status } of displayNodes) {
-      if (snode.parentId && displayIds.has(snode.parentId)) {
-        g.setEdge(snode.parentId, snode.id);
-        const color = status === "unchanged" ? "#3a4258" : DIFF_BORDER[status];
-        rfEdges.push({
-          id: `h-${snode.id}`,
-          source: snode.parentId,
-          target: snode.id,
-          style: { stroke: color, strokeWidth: 1.6, strokeDasharray: status === "removed" ? "5 4" : undefined },
-          type: "smoothstep",
-        });
-      }
-    }
-    // İlişki kenarları (structure.edges)
-    for (const e of structure.edges) {
-      if (!displayIds.has(e.source) || !displayIds.has(e.target)) continue;
-      g.setEdge(e.source, e.target);
-      const st = statusOf(diff, "edges", e.id);
-      const impacted = diff.impactedConnections.includes(e.id);
-      const color = st === "added" ? "#22c55e" : st === "modified" ? "#f59e0b" : impacted ? "#f59e0b" : "#6366f1";
-      rfEdges.push({
-        id: e.id,
-        source: e.source,
-        target: e.target,
-        label: e.label || undefined,
-        type: "smoothstep",
-        animated: st === "added",
-        style: { stroke: color, strokeWidth: 1.6, strokeDasharray: "6 4" },
-      });
-    }
-    // Kaldırılan hayalet kenarlar
-    if (p.showRemoved && p.prevVersion) {
-      const currentEdgeIds = new Set(structure.edges.map((e) => e.id));
-      for (const e of p.prevVersion.structure.edges) {
-        if (currentEdgeIds.has(e.id)) continue;
-        if (!displayIds.has(e.source) || !displayIds.has(e.target)) continue;
-        g.setEdge(e.source, e.target);
-        rfEdges.push({
-          id: `ghost-${e.id}`,
-          source: e.source,
-          target: e.target,
-          label: e.label || undefined,
-          type: "smoothstep",
-          style: { stroke: "#ef4444", strokeWidth: 1.4, strokeDasharray: "4 4", opacity: 0.6 },
-        });
-      }
-    }
-
-    dagre.layout(g);
-    const rfNodes: StudioFlowNode[] = displayNodes.map(({ snode, status }) => {
-      const pos = g.node(snode.id);
-      return {
-        id: snode.id,
-        type: "studio",
-        position: { x: pos.x - NODE_W / 2, y: pos.y - NODE_H / 2 },
-        data: { snode, status, isSelected: snode.id === p.selectedNodeId, coding: codingSet.has(snode.id), broken: brokenSet.has(snode.id) },
-      };
-    });
-    return { nodes: rfNodes, edges: rfEdges };
-  }, [p.version, p.prevVersion, p.showRemoved, p.selectedNodeId, codingSet, brokenSet]);
+  const layout = useMemo(
+    () =>
+      buildFlowLayout({
+        version: p.version,
+        prevVersion: p.prevVersion,
+        showRemoved: p.showRemoved,
+        selectedNodeId: p.selectedNodeId,
+        codingSet,
+        brokenSet,
+        nodeW: NODE_W,
+        nodeH: NODE_H,
+        palette: { added: DIFF_BORDER.added, modified: DIFF_BORDER.modified, removed: DIFF_BORDER.removed, hierarchy: "#3a4258", relation: "#6366f1" },
+      }),
+    [p.version, p.prevVersion, p.showRemoved, p.selectedNodeId, codingSet, brokenSet]
+  );
 
   // Kontrollü akış: onNodesChange/onEdgesChange olmadan React Flow düğümleri
   // ölçemez (visibility:hidden kalır, kenarlar çizilmez) — xyflow#4598.

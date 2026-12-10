@@ -1,13 +1,7 @@
 "use client";
 
-import { useCallback, useEffect, useMemo, useRef, useState } from "react";
+import { useEffect, useState } from "react";
 import { FolderKanban, CheckCircle2, AlertTriangle } from "lucide-react";
-import type { ProjectDetailDto, ProjectDto, VersionDto } from "@/lib/dto";
-import { emptyStructure, type PromptFormat, type StructureNode } from "@/lib/types";
-import { nodesToOps } from "@/lib/edit-ops";
-import { resolveStructure } from "@/lib/ops";
-import { computeProjectDiff } from "@/lib/diff";
-import { clientApi } from "@/lib/client-api";
 import Sidebar from "./sidebar";
 import TopBar from "./topbar";
 import FlowMap from "./flow-map";
@@ -15,379 +9,25 @@ import StructureView from "./structure-view";
 import RightPanel from "./right-panel";
 import Dashboard from "./dashboard";
 import SettingsModal from "./settings-modal";
+import AppearanceModal from "./appearance-modal";
 import { BusyText, Button, EmptyState, Field, Input, Modal, Spinner, Textarea } from "./ui";
+import type { StudioApi } from "./use-studio";
 
-export type RightTab = "detail" | "analysis" | "suggestions" | "prompt" | "code";
-export type BusyState = { action: string; message: string; startedAt: number; stage?: string } | null;
+export type { RightTab, BusyState } from "./use-studio";
 
-export default function Studio() {
-  const [projects, setProjects] = useState<ProjectDto[]>([]);
-  const [search, setSearch] = useState("");
-  const [projectId, setProjectId] = useState<string | null>(null);
-  const [detail, setDetail] = useState<ProjectDetailDto | null>(null);
-  const [versionNumber, setVersionNumber] = useState(0);
-  const [view, setView] = useState<"map" | "tree">("map");
-  const [busy, setBusy] = useState<BusyState>(null);
-  const [toast, setToast] = useState<{ kind: "ok" | "err"; text: string } | null>(null);
-  const [selectedNodeId, setSelectedNodeId] = useState<string | null>(null);
-  const [rightTab, setRightTab] = useState<RightTab>("detail");
-  const [settingsOpen, setSettingsOpen] = useState(false);
-  const [newProjectOpen, setNewProjectOpen] = useState(false);
-  const [showRemoved, setShowRemoved] = useState(true);
-  // Taslaktaki silme önerilerinden kullanıcının onayladıkları ("node:<id>"); varsayılan: hiçbiri.
-  const [approvedRemovals, setApprovedRemovals] = useState<string[]>([]);
-  // U-01: düğümlerin çalışma kopyası (null = bekleyen düzenleme yok). Yalnız son sürüm düzenlenir.
-  const [editNodes, setEditNodes] = useState<StructureNode[] | null>(null);
-  // Faz 4: kodlama çalışırken işlenen düğümler (haritada "yazılıyor" rozeti).
-  const [codingIds, setCodingIds] = useState<string[]>([]);
-  const toastTimer = useRef<ReturnType<typeof setTimeout> | null>(null);
-
-  const notify = useCallback((kind: "ok" | "err", text: string) => {
-    setToast({ kind, text });
-    if (toastTimer.current) clearTimeout(toastTimer.current);
-    toastTimer.current = setTimeout(() => setToast(null), kind === "err" ? 8000 : 4000);
-  }, []);
-
-  const refreshProjects = useCallback(async (q?: string) => {
-    try {
-      const { projects } = await clientApi.listProjects(q);
-      setProjects(projects);
-    } catch (err) {
-      notify("err", err instanceof Error ? err.message : String(err));
-    }
-  }, [notify]);
-
-  useEffect(() => {
-    refreshProjects();
-  }, [refreshProjects]);
-
-  useEffect(() => {
-    const t = setTimeout(() => refreshProjects(search || undefined), 250);
-    return () => clearTimeout(t);
-  }, [search, refreshProjects]);
-
-  const openProject = useCallback(async (id: string) => {
-    try {
-      const d = await clientApi.getProject(id);
-      setProjectId(id);
-      setDetail(d);
-      setVersionNumber(d.project.currentVersionNumber);
-      setSelectedNodeId(null);
-    } catch (err) {
-      notify("err", err instanceof Error ? err.message : String(err));
-    }
-  }, [notify]);
-
-  const refreshDetail = useCallback(async (id: string) => {
-    const d = await clientApi.getProject(id);
-    setDetail(d);
-    return d;
-  }, []);
-
-  const handleCloseProject = useCallback(() => {
-    setProjectId(null);
-    setDetail(null);
-    setVersionNumber(0);
-    setSelectedNodeId(null);
-    setRightTab("detail");
-    setCodingIds([]);
-    refreshProjects(search || undefined);
-  }, [refreshProjects, search]);
-
-  /** İşi çalıştırır; başarılıysa true döner (çağıran, örn. kutudaki metni yalnız başarıda temizler). */
-  async function run(action: string, message: string, fn: () => Promise<void>): Promise<boolean> {
-    setBusy({ action, message, startedAt: Date.now() });
-    try {
-      await fn();
-      return true;
-    } catch (err) {
-      notify("err", err instanceof Error ? err.message : String(err));
-      return false;
-    } finally {
-      setBusy(null);
-    }
-  }
-
-  // C-07: iş sürerken sunucudan aşama bilgisini birkaç saniyede bir sor (yeni altyapı yok, düz GET).
-  const busyStart = busy?.startedAt ?? null;
-  useEffect(() => {
-    if (busyStart === null || !projectId) return;
-    let alive = true;
-    const poll = async () => {
-      try {
-        const pr = await clientApi.progress(projectId);
-        if (alive && pr.busy && pr.stage) setBusy((b) => (b && b.startedAt === busyStart ? { ...b, stage: pr.stage } : b));
-      } catch {
-        // aşama bilgisi isteğe bağlı; sessizce geç
-      }
-    };
-    const t = setInterval(poll, 2000);
-    return () => {
-      alive = false;
-      clearInterval(t);
-    };
-  }, [busyStart, projectId]);
-
-  const handleStartClarify = async (text: string): Promise<boolean> => {
-    if (!projectId) return false;
-    return run("clarify", "Model eklemenizi inceliyor ve netleştirme soruları hazırlıyor…", async () => {
-      await clientApi.startClarify(projectId, text);
-      await refreshDetail(projectId);
-      setRightTab("detail");
-      notify("ok", "Netleştirme başladı — soruları yanıtlayın, hazır olduğunuzda 'Ekleme Tamam'a basın.");
-    });
-  };
-
-  const handleAnswerClarify = (answers: { questionId: string; answer: string }[]) => {
-    if (!projectId || !detail?.clarify) return;
-    const sid = detail.clarify.id;
-    run("clarify-answer", "Yanıtlarınız işleniyor…", async () => {
-      await clientApi.answerClarify(projectId, sid, answers);
-      await refreshDetail(projectId);
-    });
-  };
-
-  const handleCommitClarify = () => {
-    if (!projectId || !detail?.clarify) return;
-    const sid = detail.clarify.id;
-    run("commit", "Ekleme işleniyor ve taslak sürüm hazırlanıyor…", async () => {
-      await clientApi.commitClarify(projectId, sid);
-      await showFreshDraft(projectId);
-    });
-  };
-
-  /** Yeni taslak geldi: son sürümde kal, haritada taslak farkı görünsün. */
-  const showFreshDraft = async (id: string) => {
-    const d = await refreshDetail(id);
-    setVersionNumber(d.project.currentVersionNumber);
-    setSelectedNodeId(null);
-    setRightTab("detail");
-    notify("ok", "Taslak hazır. Farkı haritada inceleyin; Kabul et ya da Reddet.");
-  };
-
-  const handleAcceptDraft = () => {
-    if (!projectId || !detail?.draft) return;
-    run("accept", "Taslak kabul ediliyor…", async () => {
-      const { version } = await clientApi.acceptDraft(projectId, approvedRemovals);
-      await refreshDetail(projectId);
-      await refreshProjects(search || undefined);
-      setVersionNumber(version.versionNumber);
-      setSelectedNodeId(null);
-      notify("ok", `Taslak kabul edildi → v${version.versionNumber}.`);
-    });
-  };
-
-  const handleRejectDraft = () => {
-    if (!projectId || !detail?.draft) return;
-    run("reject", "Taslak reddediliyor…", async () => {
-      await clientApi.rejectDraft(projectId);
-      await refreshDetail(projectId);
-      notify("ok", "Taslak reddedildi; hiçbir sürüm yazılmadı.");
-    });
-  };
-
-  const handleRevert = (n: number) => {
-    if (!projectId) return;
-    if (!confirm(`v${n} yapısı yeni bir sürüm olarak kopyalansın mı? Geçmiş silinmez.`)) return;
-    run("revert", `v${n} sürümüne dönülüyor…`, async () => {
-      const { version } = await clientApi.revert(projectId, n);
-      await refreshDetail(projectId);
-      await refreshProjects(search || undefined);
-      setVersionNumber(version.versionNumber);
-      setSelectedNodeId(null);
-      notify("ok", `v${n} yapısı v${version.versionNumber} olarak kopyalandı.`);
-    });
-  };
-
-  const handleCancelClarify = async () => {
-    if (!projectId || !detail?.clarify) return;
-    try {
-      await clientApi.cancelClarify(projectId, detail.clarify.id);
-      await refreshDetail(projectId);
-      notify("ok", "Netleştirme iptal edildi.");
-    } catch (err) {
-      notify("err", err instanceof Error ? err.message : String(err));
-    }
-  };
-
-  const handleAnalyze = () => {
-    if (!projectId) return;
-    run("analyze", "Proje eleştirel mimar gözüyle analiz ediliyor…", async () => {
-      await clientApi.analyze(projectId);
-      await refreshDetail(projectId);
-      setRightTab("analysis");
-      notify("ok", "Analiz raporu hazır.");
-    });
-  };
-
-  const handleSuggest = () => {
-    if (!projectId) return;
-    run("suggest", "Geliştirme önerileri üretiliyor…", async () => {
-      await clientApi.suggest(projectId);
-      await refreshDetail(projectId);
-      setRightTab("suggestions");
-      notify("ok", "Öneriler hazır.");
-    });
-  };
-
-  const handleGeneratePrompt = (format: PromptFormat, range?: { fromVersion: number; toVersion: number }) => {
-    if (!projectId) return;
-    run("prompt", "Geliştirme promptu derleniyor…", async () => {
-      try {
-        await clientApi.generatePrompt(projectId, format, range);
-      } catch (err) {
-        // "Herşey" kısmen tamamlanmış olabilir: kaydedilen bölümler görünsün, hata yine bildirilsin.
-        await refreshDetail(projectId).catch(() => undefined);
-        throw err;
-      }
-      await refreshDetail(projectId);
-      setRightTab("prompt");
-      notify("ok", "Prompt üretildi.");
-    });
-  };
-
-  const handleApplySuggestionsBatch = (sids: string[]) => {
-    if (!projectId || sids.length === 0) return;
-    run("apply", `${sids.length} öneri işleniyor ve taslak sürüm hazırlanıyor…`, async () => {
-      await clientApi.applySuggestionsBatch(projectId, sids);
-      await showFreshDraft(projectId);
-    });
-  };
-
-  const handleDismissSuggestion = async (sid: string) => {
-    if (!projectId) return;
-    try {
-      await clientApi.dismissSuggestion(projectId, sid);
-      await refreshDetail(projectId);
-    } catch (err) {
-      notify("err", err instanceof Error ? err.message : String(err));
-    }
-  };
-
-  const handleSaveEdit = () => {
-    if (!projectId || !editNodes || !latestVersion) return;
-    const ops = nodesToOps(latestVersion.structure.nodes, editNodes);
-    if (ops.length === 0) return setEditNodes(null);
-    run("edit", "Elle düzenleme kaydediliyor…", async () => {
-      const { version } = await clientApi.editProject(projectId, ops);
-      setEditNodes(null);
-      await refreshDetail(projectId);
-      await refreshProjects(search || undefined);
-      setVersionNumber(version.versionNumber);
-      setSelectedNodeId(null);
-      notify("ok", `Düzenleme kaydedildi → v${version.versionNumber} (${version.userInput.replace("[Elle düzenleme] ", "")}).`);
-    });
-  };
-
-  const handleCodingNodes = useCallback((ids: string[]) => setCodingIds((prev) => (prev.length === ids.length && prev.every((x, i) => x === ids[i]) ? prev : ids)), []);
-
-  /** "Kabul et" sonrası: yeni sürüm yazıldıysa detay ve liste tazelenir, harita yeni sürüme geçer. */
-  const handleCodeAccepted = async (versionNumber: number | null, message?: string) => {
-    if (!projectId) return;
-    try {
-      const d = await refreshDetail(projectId);
-      await refreshProjects(search || undefined);
-      if (versionNumber !== null) {
-        setVersionNumber(d.project.currentVersionNumber);
-        setSelectedNodeId(null);
-        notify("ok", `Kabul edildi → v${versionNumber}. ${message ?? 'Tamamlanan düğümler "yapıldı" oldu.'}`);
-      } else notify("ok", "Kabul edildi; işaretli düğüm olmadığı için yeni sürüm yazılmadı.");
-    } catch (err) {
-      notify("err", err instanceof Error ? err.message : String(err));
-    }
-  };
-
-  /** Test çalıştırması bitti / geri alındı: "testler kalıyor" ve "bozuldu" bilgisi (detay + dashboard) tazelenir. */
-  const handleTestsChanged = useCallback(async () => {
-    if (!projectId) return;
-    try {
-      await refreshDetail(projectId);
-      await refreshProjects(search || undefined);
-    } catch {
-      // bilgi amaçlı; sessizce geç
-    }
-  }, [projectId, refreshDetail, refreshProjects, search]);
-
-  const handleExport = (id: string) => {
-    // Çerezle kimlik doğrulanan düz GET; tarayıcı dosyayı Content-Disposition ile indirir.
-    const a = document.createElement("a");
-    a.href = clientApi.exportUrl(id);
-    a.click();
-  };
-
-  const handleImport = async (file: File) => {
-    try {
-      const { project } = await clientApi.importProject(await file.text());
-      await refreshProjects(search || undefined);
-      notify("ok", `"${project.title}" içe aktarıldı (${project.versions} sürüm). Yeni proje olarak eklendi.`);
-    } catch (err) {
-      notify("err", err instanceof Error ? err.message : String(err));
-    }
-  };
-
-  const handleCreateProject = async (title: string, description: string) => {
-    try {
-      const { project } = await clientApi.createProject(title, description);
-      await refreshProjects();
-      setNewProjectOpen(false);
-      await openProject(project.id);
-      notify("ok", "Proje oluşturuldu. İlk eklemenizi yaparak v1'i başlatın.");
-    } catch (err) {
-      notify("err", err instanceof Error ? err.message : String(err));
-    }
-  };
-
-  const handleDeleteProject = async (id: string) => {
-    const p = projects.find((x) => x.id === id);
-    if (!confirm(`"${p?.title ?? id}" projesi ve tüm versiyonları silinsin mi?`)) return;
-    try {
-      await clientApi.deleteProject(id);
-      if (projectId === id) {
-        setProjectId(null);
-        setDetail(null);
-        setVersionNumber(0);
-      }
-      await refreshProjects(search || undefined);
-      notify("ok", "Proje silindi.");
-    } catch (err) {
-      notify("err", err instanceof Error ? err.message : String(err));
-    }
-  };
-
-  const versions = detail?.versions ?? [];
-  const currentVersion = versions.find((v) => v.versionNumber === versionNumber) ?? null;
-  const prevVersion = versions.find((v) => v.versionNumber === versionNumber - 1) ?? null;
-  const latestVersion = versions.length > 0 ? versions[versions.length - 1] : null;
-
-  // Taslak varken harita, taslağı "sürüm", son sürümü "önceki" gibi gösterir; fark seçili silmelere göre hesaplanır.
-  const draft = detail?.draft ?? null;
-  useEffect(() => setApprovedRemovals([]), [draft?.id]);
-  // Bekleyen elle düzenleme, proje/sürüm/taslak değişince bırakılır (yalnız son sürüm düzenlenebilir).
-  useEffect(() => setEditNodes(null), [projectId, versionNumber, draft?.id]);
-  const canEdit = !!latestVersion && !draft && currentVersion?.id === latestVersion.id;
-  const baseNodes = latestVersion?.structure.nodes ?? [];
-  const workNodes = editNodes ?? baseNodes;
-  const pendingCount = canEdit && editNodes ? nodesToOps(baseNodes, editNodes).length : 0;
-  const titleInvalid = !!editNodes && editNodes.some((n) => !n.title.trim());
-  const draftVersion = useMemo<VersionDto | null>(() => {
-    if (!draft || !detail) return null;
-    const base = versions.find((v) => v.id === draft.baseVersionId) ?? null;
-    const structure = resolveStructure(base?.structure ?? emptyStructure(detail.project.title), draft.patch, new Set(approvedRemovals), detail.project.title);
-    return {
-      id: `draft-${draft.id}`,
-      projectId: draft.projectId,
-      versionNumber: draft.baseVersionNumber + 1,
-      userInput: draft.userInput,
-      structure,
-      diff: computeProjectDiff(base?.structure ?? null, structure),
-      changeSummary: draft.changeSummary,
-      createdAt: draft.createdAt,
-    };
-    // eslint-disable-next-line react-hooks/exhaustive-deps
-  }, [draft, approvedRemovals, detail?.project.title]);
-  const previewingDraft = !!draftVersion && (!latestVersion || versionNumber === latestVersion.versionNumber);
-  const mapVersion = previewingDraft ? draftVersion : currentVersion;
-  const mapPrev = previewingDraft ? latestVersion : prevVersion;
+/** Klasik kabuk: bugünkü ekran. Durum ve eylemler useStudio kancasından gelir (app-root.tsx çağırır). */
+export default function Studio({ s }: { s: StudioApi }) {
+  const {
+    projects, search, setSearch, projectId, detail, versionNumber, setVersionNumber, view, setView, busy, toast,
+    selectedNodeId, setSelectedNodeId, rightTab, setRightTab, settingsOpen, setSettingsOpen, newProjectOpen, setNewProjectOpen,
+    showRemoved, setShowRemoved, approvedRemovals, setApprovedRemovals, setEditNodes, codingIds, openProject,
+    handleCloseProject, handleStartClarify, handleAnswerClarify, handleCommitClarify, handleAcceptDraft, handleRejectDraft,
+    handleRevert, handleCancelClarify, handleAnalyze, handleSuggest, handleGeneratePrompt, handleApplySuggestionsBatch,
+    handleDismissSuggestion, handleSaveEdit, handleCodingNodes, handleCodeAccepted, handleTestsChanged, handleExport,
+    handleImport, handleCreateProject, handleDeleteProject, versions, canEdit, baseNodes, workNodes, pendingCount,
+    titleInvalid, draftVersion, previewingDraft, mapVersion, mapPrev, latestVersion, draft,
+  } = s;
+  const [appearanceOpen, setAppearanceOpen] = useState(false);
 
   return (
     <div className="flex h-screen overflow-hidden bg-bg text-fg">
@@ -428,6 +68,7 @@ export default function Studio() {
           onSuggest={handleSuggest}
           onPrompt={() => setRightTab("prompt")}
           onOpenSettings={() => setSettingsOpen(true)}
+          onOpenAppearance={() => setAppearanceOpen(true)}
           busyAction={busy?.action ?? null}
           canAct={!!latestVersion}
         />
@@ -529,6 +170,7 @@ export default function Studio() {
       </div>
 
       <SettingsModal open={settingsOpen} onOpenChange={setSettingsOpen} />
+      <AppearanceModal open={appearanceOpen} onOpenChange={setAppearanceOpen} />
       <NewProjectModal open={newProjectOpen} onOpenChange={setNewProjectOpen} onCreate={handleCreateProject} />
 
       {toast && (

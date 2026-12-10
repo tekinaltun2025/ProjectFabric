@@ -679,7 +679,7 @@ function Stat({ label, value }: { label: string; value: number }) {
 
 /* ---------------- Analiz sekmesi ---------------- */
 
-function AnalysisTab({ detail, currentVersion, canAdd, onAdd }: { detail: ProjectDetailDto | null; currentVersion: VersionDto | null; canAdd: boolean; onAdd: (text: string) => void }) {
+export function AnalysisTab({ detail, currentVersion, canAdd, onAdd }: { detail: ProjectDetailDto | null; currentVersion: VersionDto | null; canAdd: boolean; onAdd: (text: string) => void }) {
   if (!detail || detail.analyses.length === 0) {
     return <EmptyState title="Henüz analiz raporu yok" hint="Üst araç çubuğundaki 'Analiz Et' butonu, güncel yapıyı eleştirel bir mimar gözüyle inceleyip olgunluk skoru üretir." />;
   }
@@ -754,7 +754,7 @@ function ReportList({ title, items, tone, onAdd }: { title: string; items: strin
 
 /* ---------------- Öneriler sekmesi ---------------- */
 
-function SuggestionsTab({ detail, latestVersion, busy, onApplyBatch, onDismiss }: { detail: ProjectDetailDto | null; latestVersion: VersionDto | null; busy: BusyState; onApplyBatch: (sids: string[]) => void; onDismiss: (sid: string) => void }) {
+export function SuggestionsTab({ detail, latestVersion, busy, onApplyBatch, onDismiss }: { detail: ProjectDetailDto | null; latestVersion: VersionDto | null; busy: BusyState; onApplyBatch: (sids: string[]) => void; onDismiss: (sid: string) => void }) {
   const [selected, setSelected] = useState<string[]>([]);
   if (!detail || detail.suggestions.length === 0) {
     return <EmptyState title="Henüz öneri yok" hint="'Öner' butonu projenin olgunluğuna uygun özellik, mimari, UX ve hızlı kazanım önerileri üretir. Beğendiklerinizi 'Projeye Ekle' ile seçin, altta biriken sayaçtan tümünü tek seferde uygulayın." />;
@@ -818,7 +818,7 @@ function SuggestionCard({ s, applyBusy, selected, onToggle, onDismiss }: { s: Su
 
 /* ---------------- Prompt sekmesi ---------------- */
 
-function PromptTab({ detail, busy, onGenerate }: { detail: ProjectDetailDto | null; busy: BusyState; onGenerate: (f: PromptFormat, range?: { fromVersion: number; toVersion: number }) => void }) {
+export function PromptTab({ detail, busy, onGenerate }: { detail: ProjectDetailDto | null; busy: BusyState; onGenerate: (f: PromptFormat, range?: { fromVersion: number; toVersion: number }) => void }) {
   const [format, setFormat] = useState<PromptFormat>("master");
   const [fromV, setFromV] = useState<number | null>(null);
   const [toV, setToV] = useState<number | null>(null);

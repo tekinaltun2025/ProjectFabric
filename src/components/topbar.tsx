@@ -1,6 +1,6 @@
 "use client";
 
-import { Network, ListTree, ScanSearch, Lightbulb, FileCode2, Settings } from "lucide-react";
+import { Network, ListTree, ScanSearch, Lightbulb, FileCode2, Settings, Palette } from "lucide-react";
 import clsx from "clsx";
 import type { ProjectDto, VersionDto } from "@/lib/dto";
 import { Button, Select } from "./ui";
@@ -17,6 +17,8 @@ interface Props {
   onSuggest: () => void;
   onPrompt: () => void;
   onOpenSettings: () => void;
+  /** Tasarım seçimi (yeni / klasik). */
+  onOpenAppearance: () => void;
   busyAction: string | null;
   canAct: boolean;
 }
@@ -80,6 +82,9 @@ export default function TopBar(p: Props) {
         </Button>
         <Button variant="subtle" size="sm" onClick={p.onPrompt} disabled={!p.canAct} title="Kodlama promptu çıkar">
           <FileCode2 className="h-3.5 w-3.5 text-added" /> Prompt Çıkar
+        </Button>
+        <Button variant="subtle" size="sm" onClick={p.onOpenAppearance} title="Yeni tasarıma geç ya da tasarımı seç">
+          <Palette className="h-3.5 w-3.5 text-accent2" /> Görünüm
         </Button>
         <button
           className="ml-1 rounded-md p-2 text-muted hover:bg-panel2 hover:text-fg cursor-pointer"
