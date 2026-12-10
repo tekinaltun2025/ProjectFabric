@@ -12,10 +12,25 @@
   --color-added: #22c55e;
   --color-modified: #f59e0b;
   --color-removed: #ef4444;
+  /* Yeni tasarımın ek token adları (tasarım belgesi 6.3). Klasikte bugünkü renklere eşit; yeni tasarımda tema bloklarıyla ezilir. */
+  --color-edge-strong: #2b3348;
+  --color-primary: #6366f1;
+  --color-on-primary: #ffffff;
+  --color-on-accent: #ffffff;
+  --color-focus: #6366f1;
 }
 
-html {
+/* Klasik tasarım: kendi sabit renkleri (yukarıdaki @theme değerleri) ve koyu renk şeması. */
+[data-design="klasik"] {
   color-scheme: dark;
+  --scroll-thumb: #2b3348;
+  --rf-dim: #4b5265;
+}
+
+/* Yeni tasarım: tema blokları layout.tsx içinde themesCss() ile basılır. Yazı tipi yalnız burada. */
+[data-design="yeni"] {
+  --font-sans: var(--font-atkinson), ui-sans-serif, system-ui, sans-serif;
+  --font-mono: var(--font-atkinson-mono), ui-monospace, "SFMono-Regular", Menlo, monospace;
 }
 
 body {
@@ -25,42 +40,42 @@ body {
 
 * {
   scrollbar-width: thin;
-  scrollbar-color: #2b3348 transparent;
+  scrollbar-color: var(--scroll-thumb) transparent;
 }
 *::-webkit-scrollbar {
   width: 8px;
   height: 8px;
 }
 *::-webkit-scrollbar-thumb {
-  background: #2b3348;
+  background: var(--scroll-thumb);
   border-radius: 4px;
 }
 
 /* React Flow koyu tema uyumu */
 .react-flow__attribution {
   background: transparent !important;
-  color: #4b5265 !important;
+  color: var(--rf-dim) !important;
 }
 .react-flow__controls button {
-  background: #171c29 !important;
-  border-bottom: 1px solid #232a3b !important;
-  color: #e7eaf2 !important;
-  fill: #e7eaf2 !important;
+  background: var(--color-panel2) !important;
+  border-bottom: 1px solid var(--color-edge) !important;
+  color: var(--color-fg) !important;
+  fill: var(--color-fg) !important;
 }
 .react-flow__controls button:hover {
-  background: #232a3b !important;
+  background: var(--color-edge) !important;
 }
 .react-flow__minimap {
-  background: #10141d !important;
-  border: 1px solid #232a3b;
+  background: var(--color-panel) !important;
+  border: 1px solid var(--color-edge);
   border-radius: 8px;
 }
 .react-flow__edge-text {
-  fill: #8b93a7 !important;
+  fill: var(--color-muted) !important;
   font-size: 10px;
 }
 .react-flow__edge-textbg {
-  fill: #0b0e14 !important;
+  fill: var(--color-bg) !important;
 }
 
 @keyframes fade-in-up {
@@ -75,4 +90,91 @@ body {
 }
 .animate-fade-in-up {
   animation: fade-in-up 0.18s ease-out;
+}
+
+/* ---------------- Yeni tasarım ---------------- */
+
+[data-design="yeni"] body {
+  font-size: 16px;
+  line-height: 26px;
+}
+/* Odak halkası: accent, 2 px, her temada. @layer base içinde: bileşenler utility sınıflarıyla ezebilsin (ör. fikir kutusu kendi halkasını çizer). */
+@layer base {
+  [data-design="yeni"] :focus-visible {
+    outline: 2px solid var(--color-focus);
+    outline-offset: 2px;
+  }
+}
+/* Harita zemini ve kenar renkleri tema token'larından (React Flow'un kendi açık/koyu kipi kullanılmaz). */
+[data-design="yeni"] .react-flow {
+  --xy-background-color: var(--color-bg);
+  --xy-background-color-default: var(--color-bg);
+  --xy-edge-stroke-default: var(--color-edge-strong);
+  --xy-edge-label-color-default: var(--color-muted);
+  --xy-edge-label-background-color-default: var(--color-bg);
+}
+[data-design="yeni"] .react-flow__edge-text {
+  font-size: 13px;
+}
+[data-design="yeni"] .react-flow__node:focus-visible {
+  outline: none;
+}
+[data-design="yeni"] .react-flow__node:focus-visible > * {
+  outline: 2px solid var(--color-focus);
+  outline-offset: 3px;
+}
+
+/* Okuma bölümlerinde gösterilen klasik içerik (Analiz, Öneriler, Prompt, Kodla, Ayarlar, Liste):
+   yazı ölçeği yeni tasarıma yükseltilir, düğme ve alanlar dokunma boyuna çıkar; renkler tema token'larından gelir. */
+.klasik-icerik {
+  --text-xs: 0.875rem;
+  --text-xs--line-height: 1.375rem;
+  --text-sm: 1rem;
+  --text-sm--line-height: 1.625rem;
+}
+.klasik-icerik .text-\[9px\],
+.klasik-icerik .text-\[10px\],
+.klasik-icerik .text-\[11px\] {
+  font-size: 0.8125rem;
+  line-height: 1.125rem;
+}
+.klasik-icerik .text-white {
+  color: var(--color-on-accent);
+}
+.klasik-icerik button,
+.klasik-icerik select,
+.klasik-icerik input:not([type="checkbox"]):not([type="radio"]) {
+  min-height: 44px;
+}
+.klasik-icerik input[type="checkbox"],
+.klasik-icerik input[type="radio"] {
+  width: 20px;
+  height: 20px;
+}
+
+@keyframes pes-fade {
+  from { opacity: 0; }
+  to { opacity: 1; }
+}
+@keyframes pes-drawer {
+  from { opacity: 0; transform: translateX(24px); }
+  to { opacity: 1; transform: translateX(0); }
+}
+@keyframes pes-rise {
+  from { opacity: 0; transform: translateY(12px); }
+  to { opacity: 1; transform: translateY(0); }
+}
+.anim-fade { animation: pes-fade 120ms ease-out; }
+.anim-drawer { animation: pes-drawer 180ms ease-out; }
+.anim-rise { animation: pes-rise 220ms ease-out; }
+
+@media (prefers-reduced-motion: reduce) {
+  [data-design="yeni"] *,
+  [data-design="yeni"] *::before,
+  [data-design="yeni"] *::after {
+    animation-duration: 0.01ms !important;
+    animation-iteration-count: 1 !important;
+    transition-duration: 0.01ms !important;
+    scroll-behavior: auto !important;
+  }
 }
