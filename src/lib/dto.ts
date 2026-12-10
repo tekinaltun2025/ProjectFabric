@@ -1,5 +1,6 @@
 import type { Structure, AnalysisReport, PromptFormat, ClarifyQuestion } from "./types";
 import type { ProjectDiff } from "./diff";
+import type { OpKind, StoredPatch } from "./ops";
 
 /** İstemci-sunucu arası veri taşıma nesneleri (tarihler ISO string). */
 
@@ -75,6 +76,37 @@ export interface ClarifySessionDto {
   updatedAt: string;
 }
 
+/** Taslağın kaynağı: kabul edilince hangi kaydın durumu güncellenir. */
+export type DraftSource =
+  | { type: "iterate" }
+  | { type: "clarify"; sessionId: string }
+  | { type: "suggestions"; suggestionIds: string[] };
+
+/** Taslaktaki silme önerisi; varsayılan olarak uygulanmaz, kullanıcı onaylarsa uygulanır. */
+export interface DraftRemovalDto {
+  /** "node:<id>" biçiminde; kabul isteğindeki onay listesi bu anahtarları taşır. */
+  key: string;
+  kind: OpKind;
+  id: string;
+  label: string;
+}
+
+/** Kabul bekleyen taslak sürüm. `structure` ve `diff`, silmeler uygulanmadan hesaplanmıştır. */
+export interface DraftDto {
+  id: string;
+  projectId: string;
+  baseVersionId: string | null;
+  baseVersionNumber: number;
+  userInput: string;
+  changeSummary: string;
+  createdAt: string;
+  patch: StoredPatch;
+  structure: Structure;
+  diff: ProjectDiff;
+  removals: DraftRemovalDto[];
+  source: DraftSource;
+}
+
 export interface ProjectDetailDto {
   project: ProjectDto;
   versions: VersionDto[];
@@ -82,6 +114,7 @@ export interface ProjectDetailDto {
   suggestions: SuggestionDto[];
   prompts: PromptDto[];
   clarify: ClarifySessionDto | null;
+  draft: DraftDto | null;
 }
 
 export interface SettingsDto {

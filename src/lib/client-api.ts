@@ -7,6 +7,7 @@ import type {
   PromptDto,
   SettingsDto,
   ClarifySessionDto,
+  DraftDto,
 } from "./dto";
 import type { PromptFormat, Settings } from "./types";
 import type { ProjectDiff } from "./diff";
@@ -39,21 +40,28 @@ export const clientApi = {
     }),
   deleteProject: (id: string) => api<{ deleted: boolean }>(`/api/projects/${id}`, { method: "DELETE" }),
   iterate: (id: string, userInput: string) =>
-    post<{ version: VersionDto }>(`/api/projects/${id}/iterate`, { userInput }),
+    post<{ draft: DraftDto }>(`/api/projects/${id}/iterate`, { userInput }),
+  acceptDraft: (id: string, approvedRemovals: string[]) =>
+    post<{ version: VersionDto }>(`/api/projects/${id}/draft/accept`, { approvedRemovals }),
+  rejectDraft: (id: string) => api<{ rejected: boolean }>(`/api/projects/${id}/draft`, { method: "DELETE" }),
+  revert: (id: string, versionNumber: number) =>
+    post<{ version: VersionDto }>(`/api/projects/${id}/revert`, { versionNumber }),
+  progress: (id: string) =>
+    api<{ busy: boolean; stage?: string; elapsedMs?: number }>(`/api/projects/${id}/progress`),
   startClarify: (id: string, userInput: string) =>
     post<{ session: ClarifySessionDto }>(`/api/projects/${id}/clarify`, { userInput }),
   answerClarify: (id: string, sid: string, answers: { questionId: string; answer: string }[]) =>
     post<{ session: ClarifySessionDto }>(`/api/projects/${id}/clarify/${sid}/answer`, { answers }),
   commitClarify: (id: string, sid: string) =>
-    post<{ version: VersionDto; session: ClarifySessionDto }>(`/api/projects/${id}/clarify/${sid}/commit`),
+    post<{ draft: DraftDto; session: ClarifySessionDto }>(`/api/projects/${id}/clarify/${sid}/commit`),
   cancelClarify: (id: string, sid: string) =>
     api<{ cancelled: boolean }>(`/api/projects/${id}/clarify/${sid}`, { method: "DELETE" }),
   analyze: (id: string) => post<{ analysis: AnalysisDto }>(`/api/projects/${id}/analyze`),
   suggest: (id: string) => post<{ suggestions: SuggestionDto[] }>(`/api/projects/${id}/suggest`),
   applySuggestion: (id: string, sid: string) =>
-    post<{ version: VersionDto }>(`/api/projects/${id}/suggestions/${sid}`),
+    post<{ draft: DraftDto }>(`/api/projects/${id}/suggestions/${sid}`),
   applySuggestionsBatch: (id: string, suggestionIds: string[]) =>
-    post<{ version: VersionDto }>(`/api/projects/${id}/suggestions/batch`, { suggestionIds }),
+    post<{ draft: DraftDto }>(`/api/projects/${id}/suggestions/batch`, { suggestionIds }),
   dismissSuggestion: (id: string, sid: string) =>
     api<{ updated: boolean }>(`/api/projects/${id}/suggestions/${sid}`, {
       method: "PATCH",

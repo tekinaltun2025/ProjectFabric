@@ -72,6 +72,13 @@ tail -n 30 ~/.proje-evrim/app.log
 
 Tarayıcıdan `http://localhost:3000` aç, parolayla gir, 3 projenin (MinikAsker, Diji Projesi, Kira Takip Platformu) göründüğünü doğrula.
 
+### Çekirdek döngü değişiklikleri (Faz 2): ek adım gerekmez
+
+- İlk açılışta `pending_versions` tablosu kendiliği oluşur (yalnız ekleme; mevcut satırlara dokunulmaz).
+- Davranış değişti: ekleme artık doğrudan sürüm yazmaz. "Ekleme Tamam" ve "Toplu Önerileri Uygula" önce TASLAK üretir; harita farkı gösterir, sağ üstte "Kabul et" / "Reddet" çıkar. Modelin silme önerileri varsayılan olarak uygulanmaz (onay kutusu). Sürüm listesinde seçili eski sürümde "Bu sürüme dön" görünür.
+- İsteğe bağlı ortam değişkeni: `LLM_RETRY_BASE_MS` (geçici LLM hatasında ilk bekleme, varsayılan 1000 ms; her denemede ikiye katlanır, en fazla 3 deneme).
+- Geri dönüşte eski kod `pending_versions` tablosunu yok sayar; bekleyen taslak varsa kaybolur, sürümlere dokunulmaz.
+
 ## 5. Yedek zamanlayıcısını kur (G-04)
 
 ```bash

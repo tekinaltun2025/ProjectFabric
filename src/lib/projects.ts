@@ -3,8 +3,6 @@ import { getDb, schema, type Db } from "./db";
 import { computeProjectDiff } from "./diff";
 import {
   emptyStructure,
-  normalizeStructure,
-  iterationResultSchema,
   analysisReportSchema,
   suggestionListSchema,
   type Structure,
@@ -14,6 +12,8 @@ import { getSettings } from "./settings";
 import { GUEST_USER_ID } from "./users";
 import { chatCompletion, LlmError } from "./llm/client";
 import { chatJson } from "./llm/json";
+import { reportStage, runWithStageReporter } from "./llm/stage";
+import { patchResultSchema, validatePatch, resolveStructure, removalsOf, removalKey, type StoredPatch } from "./ops";
 import {
   buildIterateMessages,
   buildAnalyzeMessages,
@@ -22,6 +22,7 @@ import {
 } from "./llm/prompts";
 import { ApiError, newId, now } from "./api-utils";
 import { getActiveClarify } from "./clarify-store";
+import { getDraft, getDraftRow, draftRowToDto } from "./draft-store";
 import { FORMAT_LABEL } from "./node-meta";
 import type {
   ProjectDto,
@@ -30,6 +31,8 @@ import type {
   SuggestionDto,
   PromptDto,
   ProjectDetailDto,
+  DraftDto,
+  DraftSource,
 } from "./dto";
 
 const iso = (ms: number) => new Date(ms).toISOString();
@@ -39,17 +42,38 @@ type Tx = Parameters<Parameters<Db["transaction"]>[0]>[0];
 /**
  * Proje başına aynı anda tek üretim (LLM) isteği: bellek içi kilit. Kilit doluyken gelen
  * ikinci istek beklemeden 409 alır. Süreç yeniden başlayınca kilitler kendiliğinden temizlenir.
+ * Kilit sürerken işin aşaması (C-07) bellekte tutulur; arayüz getProgress ile okur.
  */
-const globalLocks = globalThis as unknown as { __projectLocks?: Set<string> };
+const globalLocks = globalThis as unknown as {
+  __projectLocks?: Set<string>;
+  __projectProgress?: Map<string, { stage: string; startedAt: number }>;
+};
 export async function withProjectLock<T>(projectId: string, fn: () => Promise<T>): Promise<T> {
   const locks = (globalLocks.__projectLocks ??= new Set());
+  const progress = (globalLocks.__projectProgress ??= new Map());
   if (locks.has(projectId)) throw new ApiError("Bu proje için başka bir üretim işlemi sürüyor. Bitmesini bekleyin.", 409);
   locks.add(projectId);
+  const entry = { stage: "Model yanıtı bekleniyor", startedAt: Date.now() };
+  progress.set(projectId, entry);
   try {
-    return await fn();
+    return await runWithStageReporter((stage) => { entry.stage = stage; }, fn);
   } finally {
     locks.delete(projectId);
+    progress.delete(projectId);
   }
+}
+
+/** Projede sürmekte olan üretim işi var mı, hangi aşamada (yoksa busy=false). */
+export function getProgress(projectId: string): { busy: boolean; stage?: string; elapsedMs?: number } {
+  const e = globalLocks.__projectProgress?.get(projectId);
+  return e ? { busy: true, stage: e.stage, elapsedMs: Date.now() - e.startedAt } : { busy: false };
+}
+
+export const DRAFT_PENDING_MESSAGE = "Önce bekleyen taslağı kabul edin ya da reddedin.";
+
+/** Projede bekleyen taslak varken yeni üretim isteği 409 alır. */
+export function assertNoDraft(projectId: string): void {
+  if (getDraftRow(projectId)) throw new ApiError(DRAFT_PENDING_MESSAGE, 409);
 }
 
 function requireModel(userId: string = GUEST_USER_ID) {
@@ -222,73 +246,178 @@ export function getProjectDetail(id: string, userId: string = GUEST_USER_ID): Pr
       contentMarkdown: g.contentMarkdown,
       createdAt: iso(g.createdAt),
     }));
-  return { project: projectDto(p), versions, analyses, suggestions, prompts, clarify: getActiveClarify(id) };
+  return { project: projectDto(p), versions, analyses, suggestions, prompts, clarify: getActiveClarify(id), draft: getDraft(id) };
+}
+
+/** Sürüm satırını ve proje sayacını tek transaction içinde yazar (numara: max+1, sayaç geride kalsa da doğru). */
+function insertVersion(
+  tx: Tx,
+  v: { projectId: string; userInput: string; structure: Structure; diff: ReturnType<typeof computeProjectDiff>; changeSummary: string }
+) {
+  const max = tx
+    .select({ m: sql<number>`coalesce(max(${schema.projectVersions.versionNumber}), 0)` })
+    .from(schema.projectVersions)
+    .where(eq(schema.projectVersions.projectId, v.projectId))
+    .get();
+  const versionNumber = (max?.m ?? 0) + 1;
+  const row = {
+    id: newId(),
+    projectId: v.projectId,
+    versionNumber,
+    userInput: v.userInput,
+    structureJson: JSON.stringify(v.structure),
+    diffJson: JSON.stringify(v.diff),
+    changeSummary: v.changeSummary,
+    createdAt: now(),
+  };
+  tx.insert(schema.projectVersions).values(row).run();
+  const upd = tx
+    .update(schema.projects)
+    .set({ currentVersionNumber: versionNumber, updatedAt: now() })
+    .where(eq(schema.projects.id, v.projectId))
+    .run();
+  if (upd.changes === 0) throw new LlmError("Proje bulunamadı.", 404);
+  return row;
 }
 
 /**
- * Çekirdek akış: yeni ekleme -> LLM -> Zod doğrulama -> deterministik diff -> yeni versiyon.
- * `onCommit`, sürümü yazan transaction'ın içinde çalışır (örn. önerinin "uygulandı" işareti):
- * sürüm ile bu güncelleme ya birlikte yazılır ya hiç yazılmaz.
+ * Çekirdek akış: yeni ekleme -> LLM (yama/ops) -> Zod + anlamsal doğrulama -> TASLAK.
+ * Sürüm burada yazılmaz; kullanıcı taslağı kabul edince acceptDraft yazar (C-03).
+ * `source`, taslak kabul edilince hangi kaydın (öneri / netleştirme oturumu) durumunun değişeceğini belirler.
  */
 export function iterateProject(
   projectId: string,
   userInput: string,
   userId: string = GUEST_USER_ID,
-  onCommit?: (tx: Tx) => void
-): Promise<VersionDto> {
-  return withProjectLock(projectId, () => iterateUnlocked(projectId, userInput, userId, onCommit));
+  source: DraftSource = { type: "iterate" }
+): Promise<DraftDto> {
+  return withProjectLock(projectId, () => iterateUnlocked(projectId, userInput, userId, source));
 }
 
-async function iterateUnlocked(projectId: string, userInput: string, userId: string, onCommit?: (tx: Tx) => void): Promise<VersionDto> {
+async function iterateUnlocked(projectId: string, userInput: string, userId: string, source: DraftSource): Promise<DraftDto> {
   const db = getDb();
   const p = getProjectRow(projectId, userId);
   const input = userInput.trim();
   if (!input) throw new LlmError("Ekleme metni boş olamaz.");
+  assertNoDraft(projectId);
   const cfg = requireModel(userId);
 
   const latest = getLatestVersion(projectId);
-  const prevStructure: Structure | null = latest
-    ? (JSON.parse(latest.structureJson) as Structure)
-    : null;
+  const prevStructure: Structure | null = latest ? (JSON.parse(latest.structureJson) as Structure) : null;
+  const base = prevStructure ?? emptyStructure(p.title);
 
   const result = await chatJson(
     cfg,
-    buildIterateMessages(p.title, prevStructure ?? emptyStructure(p.title), input),
-    iterationResultSchema,
-    { maxTokens: 16000, timeoutMs: 900_000 }
+    buildIterateMessages(p.title, base, input),
+    patchResultSchema,
+    { maxTokens: 16000, timeoutMs: 900_000 },
+    (r) => validatePatch(base, r)
   );
 
-  const structure = normalizeStructure(result.structure, p.title);
+  // Taslağın varsayılan hâli: silmeler uygulanmadan. Fark yine KOD tarafından hesaplanır.
+  const patch: StoredPatch = { overview: result.overview, ops: result.ops };
+  const structure = resolveStructure(base, patch, new Set(), p.title);
   const diff = computeProjectDiff(prevStructure, structure);
-  // Numara LLM çağrısından SONRA, tek transaction içinde hesaplanır (sayaç geride kalsa da doğru çıkar).
-  const row = db.transaction((tx) => {
-    const max = tx
-      .select({ m: sql<number>`coalesce(max(${schema.projectVersions.versionNumber}), 0)` })
-      .from(schema.projectVersions)
-      .where(eq(schema.projectVersions.projectId, projectId))
-      .get();
-    const versionNumber = (max?.m ?? 0) + 1;
-    const v = {
-      id: newId(),
-      projectId,
-      versionNumber,
-      userInput: input,
-      structureJson: JSON.stringify(structure),
-      diffJson: JSON.stringify(diff),
-      changeSummary: result.changeSummary,
-      createdAt: now(),
-    };
-    tx.insert(schema.projectVersions).values(v).run();
-    const upd = tx
-      .update(schema.projects)
-      .set({ currentVersionNumber: versionNumber, updatedAt: now() })
-      .where(eq(schema.projects.id, projectId))
-      .run();
-    if (upd.changes === 0) throw new LlmError("Proje bulunamadı.", 404);
-    onCommit?.(tx);
+
+  // LLM beklenirken proje değişmiş olamaz (kilit); yine de yazmadan hemen önce doğrula.
+  if ((getLatestVersion(projectId)?.id ?? "") !== (latest?.id ?? "")) throw new ApiError("Proje üretim sürerken değişti. Eklemeyi yeniden yapın.", 409);
+  assertNoDraft(projectId);
+  const row = {
+    id: newId(),
+    projectId,
+    baseVersionId: latest?.id ?? "",
+    userInput: input,
+    structureJson: JSON.stringify(structure),
+    diffJson: JSON.stringify(diff),
+    changeSummary: result.changeSummary,
+    opsJson: JSON.stringify(patch),
+    sourceJson: JSON.stringify(source),
+    createdAt: now(),
+  };
+  db.insert(schema.pendingVersions).values(row).run();
+  return draftRowToDto(row);
+}
+
+/**
+ * "Kabul et": taslak, onaylanan silmelerle birlikte yeni sürüme dönüşür. Sürüm yazımı, kaynağın durum
+ * güncellemesi (öneriler "applied", netleştirme oturumu "completed") ve taslağın silinmesi TEK transaction'da.
+ * Eşzamanlılık: işlev eşzamanlı (await yok) olduğundan tek iş parçacığında bölünemez; proje kilidi gerekmez.
+ */
+export function acceptDraft(projectId: string, approvedRemovals: string[], userId: string = GUEST_USER_ID): VersionDto {
+  const db = getDb();
+  const p = getProjectRow(projectId, userId);
+  const row = getDraftRow(projectId);
+  if (!row) throw new ApiError("Bekleyen taslak yok.", 404);
+  const latest = getLatestVersion(projectId);
+  if ((latest?.id ?? "") !== row.baseVersionId) {
+    db.delete(schema.pendingVersions).where(eq(schema.pendingVersions.id, row.id)).run();
+    throw new ApiError("Taslak eski bir sürüme dayanıyordu; geçersiz sayıldı ve silindi. Eklemeyi yeniden yapın.", 409);
+  }
+  const patch = JSON.parse(row.opsJson) as StoredPatch;
+  const valid = new Set(removalsOf(patch.ops).map((o) => removalKey(o.kind, o.id)));
+  const approved = new Set(approvedRemovals);
+  for (const k of approved) if (!valid.has(k)) throw new ApiError(`Taslakta böyle bir silme yok: ${k}`, 400);
+
+  const prevStructure: Structure | null = latest ? (JSON.parse(latest.structureJson) as Structure) : null;
+  const structure = resolveStructure(prevStructure ?? emptyStructure(p.title), patch, approved, p.title);
+  const diff = computeProjectDiff(prevStructure, structure);
+  const source = JSON.parse(row.sourceJson) as DraftSource;
+
+  const v = db.transaction((tx) => {
+    const v = insertVersion(tx, { projectId, userInput: row.userInput, structure, diff, changeSummary: row.changeSummary });
+    if (source.type === "clarify") {
+      tx.update(schema.clarifySessions).set({ status: "completed", updatedAt: now() }).where(eq(schema.clarifySessions.id, source.sessionId)).run();
+    } else if (source.type === "suggestions" && source.suggestionIds.length > 0) {
+      tx.update(schema.aiSuggestions)
+        .set({ status: "applied" })
+        .where(and(eq(schema.aiSuggestions.projectId, projectId), inArray(schema.aiSuggestions.id, source.suggestionIds)))
+        .run();
+    }
+    tx.delete(schema.pendingVersions).where(eq(schema.pendingVersions.id, row.id)).run();
     return v;
   });
-  return versionDto(row);
+  return versionDto(v);
+}
+
+/** "Reddet": taslak silinir. Öneriler "pending", netleştirme oturumu "active" kalır; sürüm yazılmaz. */
+export function rejectDraft(projectId: string, userId: string = GUEST_USER_ID): void {
+  const db = getDb();
+  getProjectRow(projectId, userId);
+  const row = getDraftRow(projectId);
+  if (!row) throw new ApiError("Bekleyen taslak yok.", 404);
+  db.delete(schema.pendingVersions).where(eq(schema.pendingVersions.id, row.id)).run();
+}
+
+/**
+ * C-04 "Bu sürüme dön": seçilen sürümün yapısı yeni sürüm olarak kopyalanır. LLM yok, geçmiş silinmez.
+ * Fark, mevcut son sürüme göre hesaplanır.
+ */
+export function revertToVersion(projectId: string, versionNumber: number, userId: string = GUEST_USER_ID): Promise<VersionDto> {
+  return withProjectLock(projectId, async () => {
+    const db = getDb();
+    getProjectRow(projectId, userId);
+    assertNoDraft(projectId);
+    const target = db
+      .select()
+      .from(schema.projectVersions)
+      .where(and(eq(schema.projectVersions.projectId, projectId), eq(schema.projectVersions.versionNumber, versionNumber)))
+      .get();
+    if (!target) throw new ApiError(`v${versionNumber} bulunamadı.`, 404);
+    const latest = getLatestVersion(projectId);
+    if (!latest || latest.versionNumber === target.versionNumber) throw new ApiError("Bu zaten son sürüm.", 400);
+    const structure = JSON.parse(target.structureJson) as Structure;
+    const diff = computeProjectDiff(JSON.parse(latest.structureJson) as Structure, structure);
+    const row = db.transaction((tx) =>
+      insertVersion(tx, {
+        projectId,
+        userInput: `[Geri dönüş] v${target.versionNumber}`,
+        structure,
+        diff,
+        changeSummary: `v${target.versionNumber} sürümüne geri dönüldü.`,
+      })
+    );
+    return versionDto(row);
+  });
 }
 
 export const analyzeProject = (projectId: string, userId: string = GUEST_USER_ID) =>
@@ -370,7 +499,8 @@ async function suggestUnlocked(projectId: string, userId: string): Promise<Sugge
   }));
 }
 
-export async function applySuggestion(projectId: string, suggestionId: string, userId: string = GUEST_USER_ID): Promise<VersionDto> {
+/** Öneriyi uygular: sürüm değil TASLAK üretir; öneri, taslak kabul edilince "applied" olur. */
+export async function applySuggestion(projectId: string, suggestionId: string, userId: string = GUEST_USER_ID): Promise<DraftDto> {
   const db = getDb();
   getProjectRow(projectId, userId);
   const s = db
@@ -380,17 +510,15 @@ export async function applySuggestion(projectId: string, suggestionId: string, u
     .get();
   if (!s) throw new LlmError("Öneri bulunamadı.", 404);
   if (s.status === "applied") throw new LlmError("Bu öneri zaten uygulanmış.");
-  return iterateProject(projectId, `[Otomatik öneri] ${s.title}\n${s.description}`, userId, (tx) => {
-    tx.update(schema.aiSuggestions).set({ status: "applied" }).where(eq(schema.aiSuggestions.id, suggestionId)).run();
-  });
+  return iterateProject(projectId, `[Otomatik öneri] ${s.title}\n${s.description}`, userId, { type: "suggestions", suggestionIds: [suggestionId] });
 }
 
-/** Toplu uygulama: seçilen bekleyen önerileri TEK iterasyonda tek yeni versiyona işler. */
+/** Toplu uygulama: seçilen bekleyen önerileri TEK iterasyonda tek TASLAĞA işler (kabulde tek yeni versiyon). */
 export async function applySuggestions(
   projectId: string,
   suggestionIds: string[],
   userId: string = GUEST_USER_ID
-): Promise<VersionDto> {
+): Promise<DraftDto> {
   const db = getDb();
   getProjectRow(projectId, userId);
   const ids = [...new Set(suggestionIds)].filter(Boolean);
@@ -405,12 +533,7 @@ export async function applySuggestions(
   const input =
     "[Otomatik öneriler — toplu uygulama]\n" +
     pending.map((s, i) => `${i + 1}. ${s.title}\n${s.description}`).join("\n\n");
-  return iterateProject(projectId, input, userId, (tx) => {
-    tx.update(schema.aiSuggestions)
-      .set({ status: "applied" })
-      .where(inArray(schema.aiSuggestions.id, pending.map((s) => s.id)))
-      .run();
-  });
+  return iterateProject(projectId, input, userId, { type: "suggestions", suggestionIds: pending.map((s) => s.id) });
 }
 
 export function setSuggestionStatus(
@@ -446,34 +569,46 @@ async function generatePromptUnlocked(projectId: string, format: PromptFormat, u
     return fence ? fence[1].trim() : t;
   };
   const opts = { maxTokens: 12000, timeoutMs: 900_000 };
-  let content: string;
-  if (format === "all") {
-    // "Herşey": üç formatın gerçek çıktısını tek belgede birleştir.
-    const parts: string[] = [];
-    for (const f of ["master", "phased", "docs"] as const) {
-      const raw = await chatCompletion(cfg, buildPromptMessages(p.title, structure, f), opts);
-      parts.push(`# BÖLÜM: ${FORMAT_LABEL[f]}\n\n${stripFence(raw)}`);
+  // Bölüm üretimi: bağlantı katmanının 3 denemesi bittikten sonra geçici hatada bölüm bir kez daha denenir.
+  const section = async (f: Exclude<PromptFormat, "all">): Promise<string> => {
+    for (let attempt = 1; ; attempt++) {
+      try {
+        return stripFence(await chatCompletion(cfg, buildPromptMessages(p.title, structure, f), opts));
+      } catch (err) {
+        const transient = err instanceof LlmError && !err.timeout && (err.status === undefined || err.status === 429 || err.status >= 500);
+        if (attempt >= 2 || !transient) throw err;
+        reportStage(`${FORMAT_LABEL[f]} yeniden deneniyor`);
+      }
     }
-    content = parts.join("\n\n---\n\n");
-  } else {
-    content = stripFence(await chatCompletion(cfg, buildPromptMessages(p.title, structure, format), opts));
+  };
+  const insertPrompt = (f: PromptFormat, markdown: string): PromptDto => {
+    const r = { id: newId(), projectId, versionId: latest.id, format: f, contentMarkdown: markdown, createdAt: now() };
+    db.insert(schema.generatedPrompts).values(r).run();
+    return { ...r, versionNumber: latest.versionNumber, format: f, createdAt: iso(r.createdAt) };
+  };
+  if (format !== "all") return insertPrompt(format, await section(format));
+
+  // "Herşey": üç formatın gerçek çıktısını tek belgede birleştir. Bir bölüm tükenirse tamamlananlar
+  // kendi biçim adlarıyla ayrı kayıt olarak saklanır ve eksik bölüm kullanıcıya bildirilir.
+  const done: { f: Exclude<PromptFormat, "all">; text: string }[] = [];
+  const failed: { f: Exclude<PromptFormat, "all">; err: unknown }[] = [];
+  const parts = ["master", "phased", "docs"] as const;
+  for (const [i, f] of parts.entries()) {
+    reportStage(`Bölüm ${i + 1}/${parts.length}: ${FORMAT_LABEL[f]}`);
+    try {
+      done.push({ f, text: await section(f) });
+    } catch (err) {
+      failed.push({ f, err });
+    }
   }
-  const row = {
-    id: newId(),
-    projectId,
-    versionId: latest.id,
-    format,
-    contentMarkdown: content,
-    createdAt: now(),
-  };
-  db.insert(schema.generatedPrompts).values(row).run();
-  return {
-    id: row.id,
-    projectId,
-    versionId: latest.id,
-    versionNumber: latest.versionNumber,
-    format,
-    contentMarkdown: content,
-    createdAt: iso(row.createdAt),
-  };
+  if (failed.length === 0) {
+    return insertPrompt("all", done.map((d) => `# BÖLÜM: ${FORMAT_LABEL[d.f]}\n\n${d.text}`).join("\n\n---\n\n"));
+  }
+  if (done.length === 0) throw failed[0].err;
+  for (const d of done) insertPrompt(d.f, d.text);
+  const names = (l: { f: Exclude<PromptFormat, "all"> }[]) => l.map((x) => FORMAT_LABEL[x.f]).join(", ");
+  const reason = failed[0].err instanceof Error ? ` (${failed[0].err.message.slice(0, 200)})` : "";
+  throw new LlmError(
+    `"Herşey" tamamlanamadı. Eksik kalan bölüm: ${names(failed)}${reason}. Tamamlanan bölümler ayrı prompt olarak kaydedildi: ${names(done)}.`
+  );
 }

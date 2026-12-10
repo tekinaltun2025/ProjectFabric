@@ -9,14 +9,14 @@ export const maxDuration = 600;
 
 type Ctx = { params: Promise<{ id: string; sid: string }> };
 
-/** POST = "Projeye Ekle": öneriyi yeni ekleme olarak işleyip versiyonu ilerletir. */
+/** POST = "Projeye Ekle": öneriyi yeni ekleme olarak işleyip TASLAK üretir (kabulde versiyon). */
 export async function POST(req: Request, ctx: Ctx) {
   try {
     guardWrite(req);
     const { id, sid } = await ctx.params;
     const userId = await getCurrentUserId();
-    const version = await applySuggestion(id, sid, userId);
-    return ok({ version }, 201);
+    const draft = await applySuggestion(id, sid, userId);
+    return ok({ draft }, 201);
   } catch (err) {
     return handlerError(err);
   }

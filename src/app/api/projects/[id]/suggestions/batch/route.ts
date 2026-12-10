@@ -11,15 +11,15 @@ const batchSchema = z.object({ suggestionIds: z.array(z.string()).min(1) });
 
 type Ctx = { params: Promise<{ id: string }> };
 
-/** POST = "Toplu Önerileri Uygula": seçilen önerileri TEK iterasyonda tek yeni versiyona işler. */
+/** POST = "Toplu Önerileri Uygula": seçilen önerileri TEK iterasyonda tek TASLAĞA işler. */
 export async function POST(req: Request, ctx: Ctx) {
   try {
     guardWrite(req);
     const { id } = await ctx.params;
     const userId = await getCurrentUserId();
     const body = batchSchema.parse(await readJson(req));
-    const version = await applySuggestions(id, body.suggestionIds, userId);
-    return ok({ version }, 201);
+    const draft = await applySuggestions(id, body.suggestionIds, userId);
+    return ok({ draft }, 201);
   } catch (err) {
     return handlerError(err);
   }

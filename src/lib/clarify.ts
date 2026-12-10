@@ -7,20 +7,20 @@ import { LlmError } from "./llm/client";
 import { chatJson } from "./llm/json";
 import { buildClarifyMessages, clarifyTranscript } from "./llm/prompts";
 import { newId, now } from "./api-utils";
-import { iterateProject, getProjectRow, getLatestVersion, withProjectLock } from "./projects";
+import { iterateProject, getProjectRow, getLatestVersion, withProjectLock, assertNoDraft } from "./projects";
 import {
   getActiveClarify,
   getClarifyRow,
   rowToDto,
   type ClarifyRound,
 } from "./clarify-store";
-import type { ClarifySessionDto, VersionDto } from "./dto";
+import type { ClarifySessionDto, DraftDto } from "./dto";
 
 /**
  * İnteraktif ekleme akışı:
  *   startClarify  -> model sorular sorar (veya "net" der)
  *   answerClarify -> yanıtlar kaydedilir, model gerekirse yeni soru sorar
- *   commitClarify -> "Ekleme Tamam": orijinal ekleme + tüm yanıtlar yeni versiyona işlenir
+ *   commitClarify -> "Ekleme Tamam": orijinal ekleme + tüm yanıtlar TASLAĞA işlenir (kabulde yeni versiyon)
  *   cancelClarify -> oturum iptal
  * Diff ve yapı üretimi yine deterministik iterateProject hattında yapılır.
  */
@@ -52,19 +52,10 @@ async function startUnlocked(projectId: string, userInput: string, userId: strin
   if (getActiveClarify(projectId)) {
     throw new LlmError("Bu projede devam eden bir netleştirme oturumu var. Önce 'Ekleme Tamam' ile bitirin veya 'Vazgeç'in.");
   }
+  assertNoDraft(projectId);
   const cfg = requireModel(userId);
-  const t = now();
-  const row = {
-    id: newId(),
-    projectId,
-    userInput: input,
-    status: "active",
-    roundsJson: "[]",
-    createdAt: t,
-    updatedAt: t,
-  };
-  db.insert(schema.clarifySessions).values(row).run();
 
+  // Oturum, model yanıt verdikten SONRA yazılır: çağrı düşerse geride boş ve aktif oturum kalmaz (C-06).
   const resp = await chatJson(
     cfg,
     buildClarifyMessages(p.title, prevStructure(projectId, userId), input, []),
@@ -73,12 +64,18 @@ async function startUnlocked(projectId: string, userInput: string, userId: strin
   );
   const rounds: ClarifyRound[] =
     !resp.done && resp.questions.length > 0 ? [{ questions: resp.questions, answers: [] }] : [];
-  const updatedAt = now();
-  db.update(schema.clarifySessions)
-    .set({ roundsJson: JSON.stringify(rounds), updatedAt })
-    .where(eq(schema.clarifySessions.id, row.id))
-    .run();
-  return rowToDto({ ...row, roundsJson: JSON.stringify(rounds), updatedAt });
+  const t = now();
+  const row = {
+    id: newId(),
+    projectId,
+    userInput: input,
+    status: "active",
+    roundsJson: JSON.stringify(rounds),
+    createdAt: t,
+    updatedAt: t,
+  };
+  db.insert(schema.clarifySessions).values(row).run();
+  return rowToDto(row);
 }
 
 export const answerClarify = (
@@ -99,6 +96,7 @@ async function answerUnlocked(
   const r = getClarifyRow(projectId, sid);
   if (!r) throw new LlmError("Netleştirme oturumu bulunamadı.", 404);
   if (r.status !== "active") throw new LlmError("Bu oturum aktif değil.");
+  assertNoDraft(projectId);
 
   const rounds = JSON.parse(r.roundsJson) as ClarifyRound[];
   const last = rounds[rounds.length - 1];
@@ -130,12 +128,15 @@ async function answerUnlocked(
   return rowToDto({ ...r, roundsJson: JSON.stringify(updated), updatedAt });
 }
 
-/** "Ekleme Tamam": son hali kabul et -> yeni versiyon. */
+/**
+ * "Ekleme Tamam": orijinal ekleme + yanıtlar -> TASLAK. Oturum "active" kalır; taslak kabul edilince
+ * (acceptDraft) aynı transaction'da "completed" olur, reddedilirse aktif kalır (kullanıcı yeniden deneyebilir).
+ */
 export async function commitClarify(
   projectId: string,
   sid: string,
   userId: string = GUEST_USER_ID
-): Promise<{ version: VersionDto; session: ClarifySessionDto }> {
+): Promise<{ draft: DraftDto; session: ClarifySessionDto }> {
   getProjectRow(projectId, userId);
   const r = getClarifyRow(projectId, sid);
   if (!r) throw new LlmError("Netleştirme oturumu bulunamadı.", 404);
@@ -147,15 +148,8 @@ export async function commitClarify(
     ? `${r.userInput}\n\n--- Netleştirme Soruları ve Yanıtları ---\n${transcript}`
     : r.userInput;
 
-  const updatedAt = now();
-  // Sürüm yazımı ve oturumun "completed" işareti aynı transaction'da.
-  const version = await iterateProject(projectId, enriched, userId, (tx) => {
-    tx.update(schema.clarifySessions)
-      .set({ status: "completed", updatedAt })
-      .where(eq(schema.clarifySessions.id, sid))
-      .run();
-  });
-  return { version, session: rowToDto({ ...r, status: "completed", updatedAt }) };
+  const draft = await iterateProject(projectId, enriched, userId, { type: "clarify", sessionId: sid });
+  return { draft, session: rowToDto(r) };
 }
 
 export function cancelClarify(projectId: string, sid: string, userId: string = GUEST_USER_ID): void {
@@ -163,6 +157,7 @@ export function cancelClarify(projectId: string, sid: string, userId: string = G
   getProjectRow(projectId, userId);
   const r = getClarifyRow(projectId, sid);
   if (!r) throw new LlmError("Netleştirme oturumu bulunamadı.", 404);
+  assertNoDraft(projectId);
   db.update(schema.clarifySessions)
     .set({ status: "cancelled", updatedAt: now() })
     .where(eq(schema.clarifySessions.id, sid))

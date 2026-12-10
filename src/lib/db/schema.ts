@@ -80,6 +80,20 @@ export const clarifySessions = sqliteTable("clarify_sessions", {
   updatedAt: integer("updated_at").notNull(),
 });
 
+/** PendingVersion — kabul bekleyen taslak sürüm (proje başına en fazla bir) */
+export const pendingVersions = sqliteTable("pending_versions", {
+  id: text("id").primaryKey(),
+  projectId: text("project_id").notNull().unique(),
+  baseVersionId: text("base_version_id").notNull().default(""), // taslağın dayandığı sürüm ("" = proje boştu)
+  userInput: text("user_input").notNull(),
+  structureJson: text("structure_json").notNull(), // silmeler uygulanmadan hesaplanan yapı
+  diffJson: text("diff_json").notNull(),
+  changeSummary: text("change_summary").notNull().default(""),
+  opsJson: text("ops_json").notNull(), // modelin yaması: { overview?, ops }
+  sourceJson: text("source_json").notNull(), // { type: iterate | clarify | suggestions, ... }
+  createdAt: integer("created_at").notNull(),
+});
+
 /** AppSetting — kullanıcı başına LLM yapılandırması (id = userId; apiKey yalnızca sunucuda) */
 export const appSettings = sqliteTable("app_settings", {
   id: text("id").primaryKey().default("local"),

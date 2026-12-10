@@ -14,7 +14,7 @@ export async function POST(req: Request, ctx: Ctx) {
     const { id, sid } = await ctx.params;
     const userId = await getCurrentUserId();
     const result = await commitClarify(id, sid, userId);
-    return ok(result, 201);
+    return ok(result, 201); // { draft, session }: sürüm kabulde yazılır
   } catch (err) {
     return handlerError(err);
   }

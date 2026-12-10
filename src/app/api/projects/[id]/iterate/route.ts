@@ -17,8 +17,8 @@ export async function POST(req: Request, ctx: Ctx) {
     const { id } = await ctx.params;
     const userId = await getCurrentUserId();
     const body = bodySchema.parse(await readJson(req));
-    const version = await iterateProject(id, body.userInput, userId);
-    return ok({ version }, 201);
+    const draft = await iterateProject(id, body.userInput, userId);
+    return ok({ draft }, 201);
   } catch (err) {
     if (err instanceof z.ZodError) return fail(err.issues[0]?.message ?? "Geçersiz istek.");
     return handlerError(err);

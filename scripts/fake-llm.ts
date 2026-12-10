@@ -4,14 +4,19 @@
  *   Kod içinden:     const llm = await startFakeLlm(3101)
  *
  * Uçlar: POST /chat/completions, GET /models
- * Denetim uçları:   POST /__control/scenario?name=valid|bad-json|flaky-503|empty&delay=ms
+ * Denetim uçları:   POST /__control/scenario?name=...&delay=ms&fail=N&from=K&retryAfter=sn
  *                   POST /__control/reset      GET /__control/requests
+ * Senaryolar: valid (varsayılan), bad-json, empty,
+ *   flaky-503   : K. istekten (varsayılan 1) başlayarak N (varsayılan 1) istek 503 döner; retryAfter verilirse Retry-After başlığı eklenir,
+ *   ops-remove  : iterasyon yanıtı bir düğüm ekler VE mevcut son kök-dışı düğümü siler,
+ *   ops-update  : iterasyon yanıtı mevcut ilk kök-dışı düğümün yalnız açıklamasını günceller,
+ *   ops-bad-then-valid : ilk iterasyon yanıtı bilinmeyen ID'yi günceller (anlamsal hata), sonrakiler geçerli.
  * Gelen her isteğin Authorization başlığı kaydedilir (anahtar sızıntısı testleri için).
  */
 import http from "node:http";
 
-export type Scenario = "valid" | "bad-json" | "flaky-503" | "empty";
-export const SCENARIOS: Scenario[] = ["valid", "bad-json", "flaky-503", "empty"];
+export type Scenario = "valid" | "bad-json" | "flaky-503" | "empty" | "ops-remove" | "ops-update" | "ops-bad-then-valid";
+export const SCENARIOS: Scenario[] = ["valid", "bad-json", "flaky-503", "empty", "ops-remove", "ops-update", "ops-bad-then-valid"];
 
 export interface RecordedRequest {
   method: string;
@@ -20,10 +25,16 @@ export interface RecordedRequest {
   body: unknown;
 }
 
+export interface ScenarioOpts {
+  fail?: number;
+  from?: number;
+  retryAfter?: number;
+}
+
 export interface FakeLlm {
   port: number;
   requests: RecordedRequest[];
-  setScenario(name: Scenario, delayMs?: number): void;
+  setScenario(name: Scenario, delayMs?: number, opts?: ScenarioOpts): void;
   reset(): void;
   close(): Promise<void>;
 }
@@ -33,22 +44,35 @@ function sysText(body: unknown): string {
   return msgs.find((m) => m.role === "system")?.content ?? "";
 }
 
+let uid = 0; // eklenen düğüm ID'leri hiçbir zaman çakışmasın (senaryo sıfırlansa da artar)
+
+/** İterasyon isteğindeki "MEVCUT YAPISAL JSON" içinden mevcut düğümler. */
+function existingNodes(body: unknown): { id: string }[] {
+  const msgs = (body as { messages?: { role: string; content: string }[] })?.messages ?? [];
+  const user = msgs.find((m) => m.role === "user")?.content ?? "";
+  const m = user.match(/MEVCUT YAPISAL JSON[^\n]*:\n(\{[^\n]*\})\n/);
+  try { return m ? (JSON.parse(m[1]) as { nodes: { id: string }[] }).nodes : []; } catch { return []; }
+}
+
+const addNodeOp = (id: string) => ({
+  op: "add", kind: "node",
+  item: { id, parentId: "root", type: "module", title: `Sahte modül ${id}`, description: "", priority: "medium", status: "planned" },
+});
+
 /** İstenen işe göre şemaya uyan geçerli yanıt gövdesi. */
-function validContent(body: unknown, n: number): string {
+function validContent(body: unknown, scenario: Scenario, served: number): string {
   const sys = sysText(body);
-  if (sys.includes('"changeSummary"')) {
-    return JSON.stringify({
-      structure: {
-        overview: { summary: "Sahte özet", problem: "Sahte sorun", targetAudience: "Test" },
-        nodes: [
-          { id: "root", parentId: null, type: "module", title: "Kök", description: "", priority: "high", status: "planned" },
-          { id: `mod-sahte-${n}`, parentId: "root", type: "module", title: `Sahte modül ${n}`, description: "", priority: "medium", status: "planned" },
-        ],
-        edges: [],
-        techDecisions: [],
-      },
-      changeSummary: `Sahte değişiklik ${n}`,
-    });
+  if (sys.includes('"ops"')) {
+    const id = `mod-sahte-${++uid}`;
+    const others = existingNodes(body).filter((n) => n.id !== "root");
+    const ops: unknown[] = [addNodeOp(id)];
+    if (scenario === "ops-remove" && others.length > 0) ops.push({ op: "remove", kind: "node", id: others[others.length - 1].id });
+    if (scenario === "ops-update" && others.length > 0) {
+      ops.length = 0;
+      ops.push({ op: "update", kind: "node", id: others[0].id, changes: { description: "Sahte güncelleme" } });
+    }
+    if (scenario === "ops-bad-then-valid" && served === 1) ops.push({ op: "update", kind: "node", id: "yok-boyle-id", changes: { title: "x" } });
+    return JSON.stringify({ changeSummary: `Sahte değişiklik ${id}`, overview: { summary: "Sahte özet" }, ops });
   }
   if (sys.includes('"done"')) return JSON.stringify({ done: true, questions: [] });
   if (sys.includes('"scores"')) {
@@ -66,7 +90,8 @@ function validContent(body: unknown, n: number): string {
 export function startFakeLlm(port = 3101): Promise<FakeLlm> {
   let scenario: Scenario = "valid";
   let delayMs = 0;
-  let served = 0; // flaky-503 için sayaç
+  let served = 0; // senaryo başından beri gelen sohbet isteği sayısı
+  let opts: ScenarioOpts = {};
   const requests: RecordedRequest[] = [];
 
   const server = http.createServer((req, res) => {
@@ -80,7 +105,8 @@ export function startFakeLlm(port = 3101): Promise<FakeLlm> {
       };
       if (url.pathname.startsWith("/__control/")) {
         if (url.pathname === "/__control/scenario") {
-          setScenario(url.searchParams.get("name") as Scenario, Number(url.searchParams.get("delay") ?? 0));
+          const q = (k: string) => (url.searchParams.has(k) ? Number(url.searchParams.get(k)) : undefined);
+          setScenario(url.searchParams.get("name") as Scenario, Number(url.searchParams.get("delay") ?? 0), { fail: q("fail"), from: q("from"), retryAfter: q("retryAfter") });
         } else if (url.pathname === "/__control/reset") {
           reset();
         } else if (url.pathname === "/__control/requests") {
@@ -96,24 +122,32 @@ export function startFakeLlm(port = 3101): Promise<FakeLlm> {
       if (url.pathname !== "/chat/completions" || req.method !== "POST") return send(404, { error: { message: "yok" } });
       served++;
       const wrap = (content: string) => send(200, { choices: [{ message: { content }, finish_reason: "stop" }] });
-      if (scenario === "flaky-503" && served === 1) return send(503, { error: { message: "geçici hata" } });
+      if (scenario === "flaky-503") {
+        const from = opts.from ?? 1;
+        if (served >= from && served < from + (opts.fail ?? 1)) {
+          res.writeHead(503, { "Content-Type": "application/json", ...(opts.retryAfter !== undefined ? { "Retry-After": String(opts.retryAfter) } : {}) });
+          return res.end(JSON.stringify({ error: { message: "geçici hata" } }));
+        }
+      }
       if (scenario === "bad-json") return wrap("bu geçerli bir json değil {");
       if (scenario === "empty") return wrap("");
-      return wrap(validContent(body, served));
+      return wrap(validContent(body, scenario, served));
     });
   });
 
-  function setScenario(name: Scenario, d = 0) {
+  function setScenario(name: Scenario, d = 0, o: ScenarioOpts = {}) {
     if (!SCENARIOS.includes(name)) throw new Error(`Bilinmeyen senaryo: ${name}`);
     scenario = name;
     delayMs = d;
     served = 0;
+    opts = o;
   }
   function reset() {
     requests.length = 0;
     scenario = "valid";
     delayMs = 0;
     served = 0;
+    opts = {};
   }
 
   return new Promise((resolve, reject) => {

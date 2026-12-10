@@ -75,6 +75,19 @@ CREATE TABLE IF NOT EXISTS clarify_sessions (
   created_at INTEGER NOT NULL,
   updated_at INTEGER NOT NULL
 );
+-- Taslak sürüm (C-03): üretim sonucu kabul edilene kadar burada durur; proje başına tek satır.
+CREATE TABLE IF NOT EXISTS pending_versions (
+  id TEXT PRIMARY KEY,
+  project_id TEXT NOT NULL UNIQUE REFERENCES projects(id) ON DELETE CASCADE,
+  base_version_id TEXT NOT NULL DEFAULT '',
+  user_input TEXT NOT NULL,
+  structure_json TEXT NOT NULL,
+  diff_json TEXT NOT NULL,
+  change_summary TEXT NOT NULL DEFAULT '',
+  ops_json TEXT NOT NULL,
+  source_json TEXT NOT NULL,
+  created_at INTEGER NOT NULL
+);
 CREATE TABLE IF NOT EXISTS app_settings (
   id TEXT PRIMARY KEY DEFAULT 'local',
   provider TEXT NOT NULL DEFAULT 'gemini',

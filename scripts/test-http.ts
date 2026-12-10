@@ -51,7 +51,7 @@ async function main() {
   const llm = await startFakeLlm(3101);
   server = spawn(node, [nextBin, "start", "-p", "3100", "-H", "0.0.0.0"], {
     cwd: ROOT,
-    env: { ...env, NODE_ENV: "production", AUTH_SECRET: crypto.randomBytes(32).toString("base64"), LLM_BASE_URL: FAKE, LLM_API_KEY: "" },
+    env: { ...env, LLM_RETRY_BASE_MS: "50", NODE_ENV: "production", AUTH_SECRET: crypto.randomBytes(32).toString("base64"), LLM_BASE_URL: FAKE, LLM_API_KEY: "" },
   });
   server.stdout?.on("data", (d) => (serverLog += d));
   server.stderr?.on("data", (d) => (serverLog += d));
@@ -207,10 +207,91 @@ async function main() {
   assert.ok(Date.now() - t0 < 500, "409 hemen dönmeli");
   assert.equal((await slow).status, 201);
   llm.setScenario("valid", 0);
+  r = await jpost(`/api/projects/${pid}/draft/accept`, {}, cookie);
+  assert.equal(r.status, 201);
+  assert.equal(((await r.json()) as { version: { versionNumber: number } }).version.versionNumber, 1);
   r = await jpost(`/api/projects/${pid}/iterate`, { userInput: "üçüncü" }, cookie);
   assert.equal(r.status, 201);
+  r = await jpost(`/api/projects/${pid}/draft/accept`, {}, cookie);
   assert.equal(((await r.json()) as { version: { versionNumber: number } }).version.versionNumber, 2);
-  console.log("PASS G-06: eşzamanlı ikinci iterate HTTP 409 (hemen), sonrası 201");
+  console.log("PASS G-06: eşzamanlı ikinci iterate HTTP 409 (hemen), sonrası taslak + kabul ile v2");
+
+  // --- C-02/C-03/C-04/C-07: taslak, önizleme, silme koruması, geri dönüş, aşama (HTTP) ---
+  const detail = async (id: string) => (await (await fetch(`${BASE}/api/projects/${id}`, { headers: { cookie } })).json()) as {
+    project: { currentVersionNumber: number }; versions: { versionNumber: number; structure: { nodes: { id: string }[] } }[]; draft: null | { removals: { key: string }[]; diff: { counts: { added: number } }; structure: { nodes: unknown[] } };
+  };
+  const vcount = async (id: string) => (await detail(id)).versions.length;
+  // oturumsuz yeni uçlar 401
+  for (const [m, u] of [["POST", `/api/projects/${pid}/draft/accept`], ["DELETE", `/api/projects/${pid}/draft`], ["POST", `/api/projects/${pid}/revert`], ["GET", `/api/projects/${pid}/progress`]]) {
+    assert.equal((await fetch(`${BASE}${u}`, { method: m, headers: { "Content-Type": "application/json" }, body: m === "POST" ? "{}" : undefined })).status, 401, `${m} ${u} oturumsuz`);
+  }
+  // ekleme -> taslak görünür -> reddet -> sürüm sayısı değişmedi
+  const n0 = await vcount(pid);
+  r = await jpost(`/api/projects/${pid}/iterate`, { userInput: "reddedilecek" }, cookie);
+  assert.equal(r.status, 201);
+  let d = await detail(pid);
+  assert.ok(d.draft, "taslak proje ayrıntısında görünür");
+  assert.equal(d.draft!.diff.counts.added, 1);
+  assert.equal(d.versions.length, n0, "taslak sürüm eklemez");
+  r = await jpost(`/api/projects/${pid}/iterate`, { userInput: "ikinci taslak" }, cookie);
+  assert.equal(r.status, 409);
+  assert.match(((await r.json()) as { error: string }).error, /kabul edin ya da reddedin/);
+  r = await jpost(`/api/projects/${pid}/revert`, { versionNumber: 1 }, cookie);
+  assert.equal(r.status, 409, "taslak varken geri dönüş 409");
+  r = await fetch(`${BASE}/api/projects/${pid}/draft`, { method: "DELETE", headers: { cookie } });
+  assert.equal(r.status, 200);
+  d = await detail(pid);
+  assert.equal(d.draft, null);
+  assert.equal(await vcount(pid), n0, "reddedilince sürüm sayısı değişmedi");
+  console.log(`PASS C-03 (HTTP): ekleme -> taslak görünür -> reddet -> sürüm sayısı ${n0} (değişmedi)`);
+  // ekleme -> kabul -> yeni sürüm
+  await jpost(`/api/projects/${pid}/iterate`, { userInput: "kabul edilecek" }, cookie);
+  r = await jpost(`/api/projects/${pid}/draft/accept`, { approvedRemovals: [] }, cookie);
+  assert.equal(r.status, 201);
+  assert.equal(((await r.json()) as { version: { versionNumber: number } }).version.versionNumber, n0 + 1);
+  console.log(`PASS C-03 (HTTP): ekleme -> kabul -> v${n0 + 1}`);
+  // modelin remove'u: onaysız kabul -> düğüm duruyor; onaylı -> gider
+  llm.setScenario("ops-remove");
+  await jpost(`/api/projects/${pid}/iterate`, { userInput: "sil" }, cookie);
+  d = await detail(pid);
+  assert.equal(d.draft!.removals.length, 1);
+  const victimKey = d.draft!.removals[0].key;
+  const victimId = victimKey.split(":")[1];
+  r = await jpost(`/api/projects/${pid}/draft/accept`, { approvedRemovals: [] }, cookie);
+  assert.equal(r.status, 201);
+  d = await detail(pid);
+  assert.ok(d.versions.at(-1)!.structure.nodes.some((n) => n.id === victimId), "onay verilmeden kabul: düğüm duruyor");
+  await jpost(`/api/projects/${pid}/iterate`, { userInput: "yine sil" }, cookie);
+  d = await detail(pid);
+  const key2 = d.draft!.removals[0].key;
+  r = await jpost(`/api/projects/${pid}/draft/accept`, { approvedRemovals: ["node:yok-boyle"] }, cookie);
+  assert.equal(r.status, 400, "taslakta olmayan silme anahtarı reddedilir");
+  r = await jpost(`/api/projects/${pid}/draft/accept`, { approvedRemovals: [key2] }, cookie);
+  assert.equal(r.status, 201);
+  d = await detail(pid);
+  assert.ok(!d.versions.at(-1)!.structure.nodes.some((n) => n.id === key2.split(":")[1]), "onaylı silme uygulandı");
+  console.log("PASS C-02 (HTTP): remove onaysız kabulde düğüm duruyor; onaylı kabulde gidiyor");
+  llm.setScenario("valid");
+  // sürüme dön
+  const before = await vcount(pid);
+  r = await jpost(`/api/projects/${pid}/revert`, { versionNumber: 1 }, cookie);
+  assert.equal(r.status, 201);
+  assert.equal(await vcount(pid), before + 1);
+  d = await detail(pid);
+  assert.deepEqual(d.versions.at(-1)!.structure, d.versions[0].structure);
+  console.log("PASS C-04 (HTTP): v1'e dönüş -> yeni sürüm, yapı v1 ile aynı");
+  // aşama bilgisi (C-07): yavaş iş sürerken /progress aşamayı verir
+  llm.setScenario("valid", 1200);
+  const slow2 = jpost(`/api/projects/${pid}/iterate`, { userInput: "aşama" }, cookie);
+  await new Promise((res) => setTimeout(res, 400));
+  const prog = (await (await fetch(`${BASE}/api/projects/${pid}/progress`, { headers: { cookie } })).json()) as { busy: boolean; stage?: string; elapsedMs?: number };
+  assert.equal(prog.busy, true);
+  assert.equal(prog.stage, "Model yanıtı bekleniyor");
+  await slow2;
+  assert.deepEqual(await (await fetch(`${BASE}/api/projects/${pid}/progress`, { headers: { cookie } })).json(), { busy: false });
+  llm.setScenario("valid", 0);
+  await fetch(`${BASE}/api/projects/${pid}/draft`, { method: "DELETE", headers: { cookie } });
+  console.log("PASS C-07 (HTTP): iş sürerken /progress aşamayı verir, bitince busy=false");
 
   // --- G-04: SIGTERM'de WAL checkpoint ---
   const wal = `${dbPath}-wal`;
