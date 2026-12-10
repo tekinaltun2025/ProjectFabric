@@ -7,6 +7,7 @@ import type { Provider } from "@/lib/types";
 import { PROVIDER_PRESETS } from "@/lib/llm/providers";
 import { Button, Field, Input, Modal, Select, Spinner } from "./ui";
 import AgentSettings from "./agent-settings";
+import { useDesign } from "./design-provider";
 import { useLlmSettings } from "./use-llm-settings";
 
 /** Klasik ayar formu (model ve kod ajanı sekmeleri); mantık use-llm-settings.ts ve use-agent-settings.ts kancalarında, yeni tasarım aynı kancaları kullanır. `open` false iken yüklemez. */
@@ -118,8 +119,14 @@ export function SettingsForm({ open }: { open: boolean }) {
 }
 
 export default function SettingsModal({ open, onOpenChange }: { open: boolean; onOpenChange: (v: boolean) => void }) {
+  const { setDesign } = useDesign();
   return (
     <Modal open={open} onOpenChange={onOpenChange} title="Ayarlar" wide>
+      <section className="space-y-2 border-b border-edge pb-4 mb-4" aria-label="Görünüm">
+        <h3 className="text-sm font-semibold">Görünüm</h3>
+        <p className="text-xs text-muted">Şu an klasik tasarımdasın. Renk temaları yeni tasarımda, Görünüm sayfasındadır.</p>
+        <Button variant="subtle" onClick={() => { onOpenChange(false); setDesign("yeni"); }}>Yeni tasarıma geç</Button>
+      </section>
       <SettingsForm open={open} />
     </Modal>
   );
