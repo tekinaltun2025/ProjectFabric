@@ -12,6 +12,7 @@ import os from "node:os";
 import path from "node:path";
 import Database from "better-sqlite3";
 import { startFakeLlm } from "./fake-llm";
+import { listApiRoutes } from "./route-scan";
 import { mkTmp } from "./tmp";
 
 const ROOT = path.join(__dirname, "..");
@@ -124,10 +125,54 @@ async function main() {
     assert.ok(!body.includes(PASSWORD) && !body.includes("scrypt$"), `${u} yanıtında parola/özet var`);
   }
 
+  // src/app/api ağacı taranır: her uç, her yöntemle oturumsuz 401 döner (yeni korumasız uç eklenirse test kırılır)
+  {
+    const routes = listApiRoutes();
+    let n = 0;
+    for (const route of routes) {
+      for (const m of route.methods) {
+        const res = await fetch(`${BASE}${route.url}`, { method: m, headers: { "Content-Type": "application/json" }, body: m === "GET" || m === "DELETE" || m === "HEAD" ? undefined : "{}", redirect: "manual" });
+        assert.equal(res.status, 401, `${m} ${route.url} (${route.file}) oturumsuz 401 olmalı, ${res.status} döndü`);
+        n++;
+      }
+    }
+    console.log(`PASS Q-01: src/app/api taraması: ${routes.length} route dosyası, ${n} yöntem oturumsuz 401`);
+  }
+
+  // proje yeniden adlandırma ve silme (HTTP)
+  {
+    const cr = await jpost("/api/projects", { title: "Adlandırılacak" }, cookie);
+    assert.equal(cr.status, 201);
+    const id = ((await cr.json()) as { project: { id: string } }).project.id;
+    let pr = await jpost(`/api/projects/${id}`, { title: "Yeni Ad" }, cookie, {}, "PATCH");
+    assert.equal(pr.status, 200);
+    assert.equal(((await pr.json()) as { project: { title: string } }).project.title, "Yeni Ad");
+    assert.equal((await jpost(`/api/projects/${id}`, {}, cookie, {}, "PATCH")).status, 400, "alan yok");
+    assert.equal((await jpost(`/api/projects/${id}`, { title: "" }, cookie, {}, "PATCH")).status, 400, "boş başlık");
+    assert.equal((await jpost(`/api/projects/${id}`, { title: "Ele geçti" }, cookie, { Origin: "https://baska.example" }, "PATCH")).status, 403);
+    assert.equal((await fetch(`${BASE}/api/projects/${id}`, { method: "DELETE", headers: { cookie, Origin: "https://baska.example" } })).status, 403, "yabancı Origin silemez");
+    assert.equal(((await (await fetch(`${BASE}/api/projects/${id}`, { headers: { cookie } })).json()) as { project: { title: string } }).project.title, "Yeni Ad", "reddedilen istekler veriyi değiştirmedi");
+    assert.equal((await fetch(`${BASE}/api/projects/${id}`, { method: "DELETE", headers: { cookie } })).status, 200);
+    assert.equal((await fetch(`${BASE}/api/projects/${id}`, { headers: { cookie } })).status, 404);
+    assert.equal((await fetch(`${BASE}/api/projects/${id}`, { method: "DELETE", headers: { cookie } })).status, 404, "ikinci silme 404");
+    assert.equal((await jpost(`/api/projects/${id}`, { title: "x" }, cookie, {}, "PATCH")).status, 404, "silinmiş projeyi adlandırma 404");
+    console.log("PASS Q-01 (HTTP): proje yeniden adlandırma ve silme; boş alan 400, yabancı Origin 403, silinmiş proje 404");
+  }
+
   // --- G-03 ---
   r = await jpost("/api/settings", { provider: "custom", baseUrl: FAKE, apiKey: "GIZLI-ANAHTAR-123", modelName: "fake-model", temperature: 0 }, cookie, {}, "PUT");
   assert.equal(r.status, 200);
   assert.ok(!(await r.text()).includes("GIZLI-ANAHTAR-123"), "kayıt yanıtında anahtar yok");
+  r = await fetch(`${BASE}/api/settings`, { headers: { cookie } });
+  assert.equal(r.status, 200);
+  {
+    const raw = await r.text();
+    assert.ok(!raw.includes("GIZLI-ANAHTAR-123"), "GET /api/settings gerçek anahtarı döndürmemeli");
+    const st = (JSON.parse(raw) as { settings: { hasApiKey: boolean; apiKeyMasked: string; apiKey?: string } }).settings;
+    assert.equal(st.hasApiKey, true);
+    assert.equal(st.apiKeyMasked, "GIZL••••-123", "anahtar maskeli");
+    assert.ok(!("apiKey" in st), "yanıtta apiKey alanı yok");
+  }
   llm.reset();
   // Anahtarsız, başka adrese test: sahte sunucuya HİÇ ulaşmamalı
   r = await jpost("/api/settings/test", { provider: "custom", baseUrl: "http://localhost:3101", apiKey: "", modelName: "fake-model", temperature: 0 }, cookie);
