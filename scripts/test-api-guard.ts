@@ -1,5 +1,5 @@
 /** G-03 birim testleri: guardWrite (Origin + Content-Type) ve kayıtlı anahtarın adres değişince kullanılmaması. */
-import { LLM_URL } from "./test-ports";
+import { LLM_URL } from "./ports";
 import assert from "node:assert/strict";
 import os from "node:os";
 import path from "node:path";

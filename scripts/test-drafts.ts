@@ -3,7 +3,7 @@
  * ve C-07 (aşama bildirimi): geçici veritabanı + sahte LLM. Gerçek biçimli veri için
  * .devdata/ornek-gercek-veri.db dosyasının KOPYASI kullanılır (38 düğümlü MinikAsker yapısı dahil).
  */
-import { LLM_PORT, LLM_URL } from "./test-ports";
+import { LLM_PORT, LLM_URL } from "./ports";
 import assert from "node:assert/strict";
 import crypto from "node:crypto";
 import fs from "node:fs";

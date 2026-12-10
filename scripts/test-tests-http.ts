@@ -3,7 +3,7 @@
  * sahte LLM 3101'de, sahte ajan "Özel komut" olarak. Oturumsuz 401, guardWrite, test komutu/sonuç dosyası ayarı,
  * ajan -> otomatik test -> Kabul et -> verified, elle liste, bozuldu, dışa/içe aktarma. Gerçek ajan ÇALIŞTIRILMAZ.
  */
-import { APP_PORT, APP_URL, LLM_PORT, LLM_URL } from "./test-ports";
+import { APP_PORT, APP_URL, LLM_PORT, LLM_URL } from "./ports";
 import assert from "node:assert/strict";
 import { spawn, spawnSync, execFileSync, type ChildProcess } from "node:child_process";
 import crypto from "node:crypto";

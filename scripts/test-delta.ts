@@ -2,7 +2,7 @@
  * U-04 fark promptu: saf girdi işlevi (buildDeltaInput) ve sahte LLM'e giden istek gövdesi.
  * Kabul: değişmemiş düğümler iş olarak listelenmez (açıklamaları prompta girmez).
  */
-import { LLM_PORT, LLM_URL } from "./test-ports";
+import { LLM_PORT, LLM_URL } from "./ports";
 import assert from "node:assert/strict";
 import os from "node:os";
 import path from "node:path";

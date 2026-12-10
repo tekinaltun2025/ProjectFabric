@@ -2,7 +2,7 @@
  * Faz 4 uçtan uca HTTP testi (K-01 … K-07): uygulama 3100 portunda geçici veritabanıyla, sahte LLM 3101'de,
  * sahte ajan "Özel komut" olarak. Gerçek ajan ÇALIŞTIRILMAZ. Derleme güncelse (src daha yeni değilse) yeniden derlenmez.
  */
-import { APP_PORT, APP_URL, LLM_PORT, LLM_URL } from "./test-ports";
+import { APP_PORT, APP_URL, LLM_PORT, LLM_URL } from "./ports";
 import assert from "node:assert/strict";
 import { spawn, spawnSync, execFileSync, type ChildProcess } from "node:child_process";
 import crypto from "node:crypto";

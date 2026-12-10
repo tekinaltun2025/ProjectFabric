@@ -2,7 +2,7 @@
  * T-01 kabul ölçütleri ve T-04 "doğrulandı" durumu: parmak izi, ops, elle düzenleme, fark girdisi, model doğrulaması,
  * "verified" yalnız uygulama tarafından atanır, içerik değişince verified -> done. Sahte LLM'e (3101) gider.
  */
-import { LLM_PORT, LLM_URL } from "./test-ports";
+import { LLM_PORT, LLM_URL } from "./ports";
 import assert from "node:assert/strict";
 import os from "node:os";
 import path from "node:path";

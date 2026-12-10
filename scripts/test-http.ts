@@ -3,7 +3,7 @@
  * veritabanıyla başlatır, sahte LLM 3101'de çalışır. Gerçek veriye ve gerçek LLM'e dokunmaz.
  * Gereken: .devdata/ornek-gercek-veri.db (kopyası kullanılır).
  */
-import { APP_PORT, APP_URL, LLM_PORT, LLM_URL } from "./test-ports";
+import { APP_PORT, APP_URL, LLM_PORT, LLM_URL } from "./ports";
 import assert from "node:assert/strict";
 import { spawn, spawnSync, type ChildProcess } from "node:child_process";
 import crypto from "node:crypto";

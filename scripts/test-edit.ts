@@ -1,7 +1,7 @@
 /**
  * U-01 elle düzenleme (LLM'siz tek sürüm) ve U-03 skor trendi. Sahte LLM'e hiç istek gitmediği kanıtlanır.
  */
-import { LLM_PORT, LLM_URL } from "./test-ports";
+import { LLM_PORT, LLM_URL } from "./ports";
 import assert from "node:assert/strict";
 import os from "node:os";
 import path from "node:path";

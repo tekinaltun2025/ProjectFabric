@@ -3,7 +3,7 @@
  * (çıkış kodu = sonuç), T-04 verified, T-05 düzeltme turları (3 tur, sonsuz döngü yok), T-06 eskiler bozuldu mu (JUnit),
  * T-08 elle liste. Test komutu: çalışma klasöründeki `node test.mjs` (sahte ajan yazar).
  */
-import { LLM_PORT, LLM_URL } from "./test-ports";
+import { LLM_PORT, LLM_URL } from "./ports";
 import assert from "node:assert/strict";
 import { execFileSync } from "node:child_process";
 import fs from "node:fs";

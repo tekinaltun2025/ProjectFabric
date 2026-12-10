@@ -2,7 +2,7 @@
  * Faz 4 çalıştırıcı testleri (süreç içi, sahte ajanla; gerçek ajan YOK): K-02 çalıştırıcı, K-03 güvenlik ağı,
  * K-04 kayıt ve akış, K-07 kabul / geri al. Sahte ajan: scripts/fake-agent.mjs.
  */
-import { LLM_PORT, LLM_URL } from "./test-ports";
+import { LLM_PORT, LLM_URL } from "./ports";
 import assert from "node:assert/strict";
 import { execFileSync } from "node:child_process";
 import fs from "node:fs";

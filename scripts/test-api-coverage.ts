@@ -4,7 +4,7 @@
  * iki farklı kullanıcı kimliğiyle erişim yalıtımı (404) ve ayarlarda anahtar maskeleme.
  * HTTP katmanı (401 taraması, GET /api/settings maskesi) test-http.ts'te.
  */
-import { LLM_PORT, LLM_URL } from "./test-ports";
+import { LLM_PORT, LLM_URL } from "./ports";
 import assert from "node:assert/strict";
 import { startFakeLlm } from "./fake-llm";
 import { tmpDbFile } from "./tmp";

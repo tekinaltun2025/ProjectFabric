@@ -20,7 +20,7 @@
  * GET /models: fake-model ve fake-coder.
  * Gelen her isteğin Authorization başlığı kaydedilir (anahtar sızıntısı testleri için).
  */
-import { LLM_PORT } from "./test-ports";
+import { LLM_PORT } from "./ports";
 import http from "node:http";
 
 export type Scenario = "valid" | "bad-json" | "flaky-503" | "empty" | "ops-remove" | "ops-update" | "ops-bad-then-valid" | "ops-feature" | "ops-feature-noacc" | "ops-feature-never-acc" | "tools-ok" | "tools-unsupported";

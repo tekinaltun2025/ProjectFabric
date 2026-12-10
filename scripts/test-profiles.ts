@@ -2,7 +2,7 @@
  * K-02b birim/entegrasyon testleri (süreç içi, sahte LLM 3101): model bağlantısı CRUD, anahtar kuralları
  * (maskeleme, adres değişince anahtar taşınmaz, kullanıcı kapsamı), ön denetimin üç adımı ve başarısız senaryoları.
  */
-import { LLM_PORT, LLM_URL } from "./test-ports";
+import { LLM_PORT, LLM_URL } from "./ports";
 import assert from "node:assert/strict";
 import fs from "node:fs";
 import os from "node:os";
