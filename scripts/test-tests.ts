@@ -144,7 +144,8 @@ async function main() {
       assert.ok(checks.length === 2 && checks.every((c) => c.nodeId === "scr-a" && !c.checked), "screen ölçütleri elle listeye düştü");
       const acc = await acceptRun(p.id, r.id, U);
       assert.equal(acc.mode, "verified");
-      assert.deepEqual(acc.downgraded.map((x) => x.nodeId), ["scr-a"], "elle maddesi açık düğüm 'verified' olamaz");
+      // mod-sahte-N: sahte LLM'in eklediği, ölçütü olmayan modül (verified olamaz)
+      assert.deepEqual(acc.downgraded.map((x) => x.nodeId).filter((id) => !id.startsWith("mod-sahte")), ["scr-a"], "elle maddesi açık düğüm 'verified' olamaz");
       assert.equal(nodeStatus(p.id, "ozl-a"), "verified");
       assert.equal(nodeStatus(p.id, "ozl-b"), "verified");
       assert.equal(nodeStatus(p.id, "scr-a"), "done");
@@ -160,7 +161,7 @@ async function main() {
       assert.equal(listTestRuns(p.id)[0].status, "passed");
       assert.deepEqual(testHealth(p.id, JSON.parse(getLatestVersion(p.id)!.structureJson)), { ...testHealth(p.id, null), brokenNodeIds: [] });
       void okTest;
-      const first = d.taskNodeIds[0]; // broken.flag: içindeki düğümün testi kalır
+      const first = d.taskNodeIds.find((id) => id.startsWith("ozl"))!; // (ölçütsüz sahte modül verified olamaz) broken.flag: içindeki düğümün testi kalır
       fs.writeFileSync(path.join(repo, "broken.flag"), first);
       await startTestRun(p.id, U);
       await idle();
@@ -211,6 +212,24 @@ async function main() {
       assert.equal(nodeStatus(p.id, "ozl-a"), "done");
       await rejects(startTestRun(p.id, U), 400, /test komutu tanımlı değil/, "komut yok");
       console.log("PASS T-03: test komutu tanımlı değilse akış Faz 4'teki gibi (done, verified yok)");
+    }
+
+    // --- 2b) ölçütü olmayan düğüm testler geçse de "verified" olmaz: done + nedeni ---
+    {
+      const bare = { ...feat("ozl-bos"), acceptance: [] as string[] };
+      const { p } = await scenario({ nodes: [feat("ozl-a"), bare] });
+      useAgent("tw-pass");
+      const r = await startRun(p.id, U);
+      await idle();
+      assert.equal(runDto(runRow(r.id)).latestTest?.status, "passed");
+      const acc = await acceptRun(p.id, r.id, U);
+      assert.equal(acc.mode, "verified");
+      const bareDown = acc.downgraded.find((x) => x.nodeId === "ozl-bos");
+      assert.ok(bareDown, "ölçütsüz düğüm düşürüldü");
+      assert.match(bareDown.reason, /Kabul ölçütü yok/);
+      assert.equal(nodeStatus(p.id, "ozl-a"), "verified");
+      assert.equal(nodeStatus(p.id, "ozl-bos"), "done", "ölçütsüz düğüm doğrulanmış sayılmaz");
+      console.log("PASS T-04: ölçütü olmayan düğüm testler geçse de 'done' kalır, kabul yanıtında nedeni döner");
     }
 
     // --- 3) ajan "tüm testler geçti" der ama komut 1 döner; otomatik düzeltme kapalı ---
@@ -370,7 +389,7 @@ async function main() {
       for (const c of checks) setManualChecked(p.id, c.id, true);
       assert.ok(listManualChecks(p.id, d.toVersionId!).every((c) => c.checked && c.checkedAt));
       const acc = await acceptRun(p.id, r.id, U);
-      assert.deepEqual(acc.downgraded, []);
+      assert.deepEqual(acc.downgraded.filter((x) => !x.nodeId.startsWith("mod-sahte")), []);
       assert.equal(nodeStatus(p.id, "scr-a"), "verified");
       assert.equal(nodeStatus(p.id, "ozl-a"), "verified");
       // işareti kaldırma

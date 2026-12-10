@@ -5,7 +5,7 @@ import { getAdapter } from "../agents";
 import { getProfileRow } from "../agents/profiles";
 import { editProject, getLatestVersion, getProjectRow } from "../projects";
 import type { Op } from "../ops";
-import { normalizeStructure, type Structure } from "../types";
+import { acceptanceOf, normalizeStructure, type Structure } from "../types";
 import { buildTaskText } from "./task";
 import type { VersionDto } from "../dto";
 import { changedFiles, fileDiff, headCommit, isAncestorOfHead, repoToplevel, resetToCommit, safeRepoRelative, type ChangedFile } from "./git";
@@ -189,7 +189,10 @@ export async function acceptRun(projectId: string, runId: string, userId: string
   const ops: Op[] = [];
   for (const id of ids) {
     let want: "verified" | "done" = mode;
-    if (want === "verified" && open.has(id)) {
+    if (want === "verified" && acceptanceOf(byId.get(id)!).length === 0) {
+      want = "done";
+      downgraded.push({ nodeId: id, reason: "Kabul ölçütü yok; \"Doğrulandı\" için en az bir kabul ölçütü gerekir." });
+    } else if (want === "verified" && open.has(id)) {
       want = "done";
       downgraded.push({ nodeId: id, reason: "Elle test maddeleri işaretlenmedi; \"Doğrulandı\" için hepsi işaretli olmalı." });
     }
