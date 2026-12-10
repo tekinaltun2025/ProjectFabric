@@ -24,3 +24,12 @@ export function diffSummary(diff: ProjectDiff): string {
 export const TYPE_LABEL = { module: "Modül", feature: "Özellik", screen: "Ekran", data_model: "Veri", integration: "Entegrasyon", rule: "Kural" } as const;
 export const STATUS_TEXT = { planned: "Planlandı", in_progress: "Yapılıyor", done: "Yapıldı", verified: "Doğrulandı" } as const;
 export const PRIORITY_TEXT = { low: "Düşük", medium: "Orta", high: "Yüksek" } as const;
+
+export const CATEGORY_TEXT = { feature: "Yeni özellik", architecture: "Mimari ve teknik", ux: "Kullanıcı deneyimi", quick_win: "Hızlı kazanım" } as const;
+export const FORMAT_TEXT = {
+  master: "Tek parça",
+  phased: "Aşamalı plan",
+  docs: "Belge paketi",
+  all: "Hepsi",
+  delta: "İki sürüm arası fark",
+} as const;

@@ -1,9 +1,9 @@
 "use client";
 
 import * as Dialog from "@radix-ui/react-dialog";
-import { AlertTriangle, CheckCircle2, ChevronDown, Loader2, X } from "lucide-react";
+import { AlertTriangle, CheckCircle2, ChevronDown, Info, Loader2, X } from "lucide-react";
 import clsx from "clsx";
-import { useEffect, useState } from "react";
+import { useEffect, useRef, useState } from "react";
 import type { ButtonHTMLAttributes, InputHTMLAttributes, ReactNode, Ref, SelectHTMLAttributes, TextareaHTMLAttributes } from "react";
 
 /**
@@ -22,7 +22,7 @@ type ButtonProps = ButtonHTMLAttributes<HTMLButtonElement> & {
 };
 
 const BTN_BASE =
-  "inline-flex items-center justify-center gap-2 rounded-[10px] text-base font-semibold leading-6 whitespace-nowrap transition-colors cursor-pointer disabled:cursor-default disabled:opacity-50";
+  "inline-flex items-center justify-center gap-2 rounded-[10px] text-base font-semibold leading-6 whitespace-nowrap transition-[color,background-color,opacity,transform] duration-150 ease-[var(--ease-out)] cursor-pointer active:scale-[0.97] disabled:cursor-default disabled:opacity-50 disabled:active:scale-100";
 
 export function Button({ variant = "secondary", busy, className, children, disabled, type = "button", ...rest }: ButtonProps) {
   return (
@@ -51,7 +51,7 @@ export function IconButton({ className, children, ...rest }: ButtonHTMLAttribute
   return (
     <button
       type="button"
-      className={clsx("inline-flex h-11 w-11 shrink-0 items-center justify-center rounded-[10px] text-muted transition-colors hover:bg-panel2 hover:text-fg cursor-pointer disabled:opacity-50", className)}
+      className={clsx("inline-flex h-11 w-11 shrink-0 items-center justify-center rounded-[10px] text-muted transition-[color,background-color,transform] duration-150 ease-[var(--ease-out)] hover:bg-panel2 hover:text-fg cursor-pointer active:scale-[0.97] disabled:opacity-50", className)}
       {...rest}
     >
       {children}
@@ -128,11 +128,23 @@ export function PageHeader({ title, hint, actions }: { title: string; hint?: str
   );
 }
 
-/** Okuma sayfası kabuğu: kaydırılır, tek sütun en çok 760 px. */
-export function Page({ children, center = false, wide = false }: { children: ReactNode; center?: boolean; wide?: boolean }) {
+/** Okuma sayfası kabuğu: kaydırılır, tek sütun en çok 760 px, sola hizalı. `footer`: altta sabit şerit (kaydırmayla birlikte gitmez). */
+export function Page({ children, wide = false, footer }: { children: ReactNode; wide?: boolean; footer?: ReactNode }) {
   return (
-    <div className="anim-fade h-full overflow-y-auto">
-      <div className={clsx("px-4 pb-16 pt-6 min-[900px]:px-8 min-[900px]:pt-8", wide ? "max-w-[1040px]" : "max-w-[760px]", center && "mx-auto")}>{children}</div>
+    <div className="anim-fade flex h-full flex-col">
+      <div className="min-h-0 flex-1 overflow-y-auto">
+        <div className={clsx("px-4 pb-16 pt-6 min-[900px]:px-8 min-[900px]:pt-8", wide ? "max-w-[1040px]" : "max-w-[760px]")}>{children}</div>
+      </div>
+      {footer}
+    </div>
+  );
+}
+
+/** Sayfa altında sabit şerit (ör. "3 öneri seçildi"). Tek, yumuşak gölge: tasarım belgesi 6.2. */
+export function FooterBar({ children }: { children: ReactNode }) {
+  return (
+    <div className="anim-fade shrink-0 border-t border-edge bg-panel shadow-[var(--shadow-float)]">
+      <div className="flex max-w-[760px] flex-wrap items-center justify-between gap-x-4 gap-y-2 px-4 py-3 min-[900px]:px-8">{children}</div>
     </div>
   );
 }
@@ -242,4 +254,160 @@ export function useNarrow(): boolean {
     return () => mq.removeEventListener("change", on);
   }, []);
   return narrow;
+}
+
+type NoticeTone = "neutral" | "added" | "modified" | "removed" | "accent";
+
+/** Kısa bilgi, uyarı ya da hata kutusu: renkli çerçeve + simge + düz yazı (renk tek başına anlam taşımaz). */
+export function Notice({ tone = "neutral", icon, children, role, testId, className }: { tone?: NoticeTone; icon?: ReactNode; children: ReactNode; role?: "alert" | "status"; testId?: string; className?: string }) {
+  const Icon = tone === "added" ? CheckCircle2 : tone === "neutral" || tone === "accent" ? Info : AlertTriangle;
+  return (
+    <div
+      role={role}
+      data-testid={testId}
+      className={clsx(
+        "flex items-start gap-3 rounded-[14px] border bg-panel px-4 py-3 text-base",
+        tone === "neutral" && "border-edge-strong",
+        tone === "added" && "border-added",
+        tone === "modified" && "border-modified",
+        tone === "removed" && "border-removed",
+        tone === "accent" && "border-accent",
+        className
+      )}
+    >
+      <span aria-hidden className={clsx("mt-0.5 shrink-0", tone === "neutral" && "text-muted", tone === "added" && "text-added", tone === "modified" && "text-modified", tone === "removed" && "text-removed", tone === "accent" && "text-accent2")}>
+        {icon ?? <Icon className="h-5 w-5" />}
+      </span>
+      <div className="min-w-0 flex-1 space-y-1">{children}</div>
+    </div>
+  );
+}
+
+/**
+ * Radyo grubu kapsayıcısı için ok tuşu yönetimi (yukarı/aşağı/sol/sağ, Home, End): odağı sonraki etkin `role="radio"` öğesine taşır ve seçer.
+ * Seçeneklerde `tabIndex` ayrıca verilir (seçili ya da ilk öğe 0, ötekiler -1): grup tek tab durağıdır.
+ */
+export function radioGroupKeyDown(e: React.KeyboardEvent<HTMLElement>) {
+  const forward = e.key === "ArrowDown" || e.key === "ArrowRight";
+  const backward = e.key === "ArrowUp" || e.key === "ArrowLeft";
+  if (!forward && !backward && e.key !== "Home" && e.key !== "End") return;
+  const radios = [...e.currentTarget.querySelectorAll<HTMLElement>('[role="radio"]:not(:disabled)')];
+  const i = radios.indexOf(document.activeElement as HTMLElement);
+  if (i < 0 || radios.length === 0) return;
+  e.preventDefault();
+  const next = e.key === "Home" ? 0 : e.key === "End" ? radios.length - 1 : (i + (forward ? 1 : -1) + radios.length) % radios.length;
+  radios[next].focus();
+  radios[next].click();
+}
+
+export interface ChoiceOption<T extends string> {
+  value: T;
+  title: string;
+  hint?: string;
+  disabled?: boolean;
+}
+
+/**
+ * Büyük seçilebilir satırlar (radyo grubu): tek tab durağı, ok tuşlarıyla gezinme (yukarı/aşağı/sol/sağ, Home, End), seçim odakla birlikte gelir.
+ * Devre dışı seçenekler atlanır. Seçili değer listede yoksa ilk etkin satır tab durağı olur.
+ */
+export function ChoiceList<T extends string>({ label, value, onChange, options, disabled, className }: { label: string; value: T | null; onChange: (v: T) => void; options: ChoiceOption<T>[]; disabled?: boolean; className?: string }) {
+  const refs = useRef<(HTMLButtonElement | null)[]>([]);
+  const enabled = options.map((o, i) => (!o.disabled && !disabled ? i : -1)).filter((i) => i >= 0);
+  const selectedIdx = options.findIndex((o) => o.value === value);
+  const tabIdx = selectedIdx >= 0 && enabled.includes(selectedIdx) ? selectedIdx : enabled[0] ?? -1;
+  const move = (from: number, step: number | "first" | "last") => {
+    if (enabled.length === 0) return;
+    const pos = enabled.indexOf(from);
+    const next = step === "first" ? enabled[0] : step === "last" ? enabled[enabled.length - 1] : enabled[(pos + step + enabled.length) % enabled.length];
+    refs.current[next]?.focus();
+    onChange(options[next].value);
+  };
+  return (
+    <div role="radiogroup" aria-label={label} className={clsx("space-y-2", className)}>
+      {options.map((o, i) => {
+        const on = i === selectedIdx;
+        return (
+          <button
+            key={o.value}
+            ref={(el) => {
+              refs.current[i] = el;
+            }}
+            type="button"
+            role="radio"
+            aria-checked={on}
+            disabled={disabled || o.disabled}
+            tabIndex={i === tabIdx ? 0 : -1}
+            onClick={() => onChange(o.value)}
+            onKeyDown={(e) => {
+              if (e.key === "ArrowDown" || e.key === "ArrowRight") {
+                e.preventDefault();
+                move(i, 1);
+              } else if (e.key === "ArrowUp" || e.key === "ArrowLeft") {
+                e.preventDefault();
+                move(i, -1);
+              } else if (e.key === "Home") {
+                e.preventDefault();
+                move(i, "first");
+              } else if (e.key === "End") {
+                e.preventDefault();
+                move(i, "last");
+              }
+            }}
+            className={clsx(
+              "flex min-h-14 w-full cursor-pointer items-start gap-3 rounded-[14px] border px-4 py-3 text-left transition-[background-color,transform] duration-150 ease-[var(--ease-out)] active:scale-[0.99] disabled:cursor-default disabled:opacity-50 disabled:active:scale-100",
+              on ? "border-accent bg-panel2 shadow-[inset_0_0_0_1px_var(--color-accent)]" : "border-edge bg-panel enabled:hover:bg-panel2"
+            )}
+          >
+            <span aria-hidden className={clsx("mt-0.5 flex h-5 w-5 shrink-0 items-center justify-center rounded-full border-2", on ? "border-accent" : "border-edge-strong")}>
+              {on && <span className="h-2.5 w-2.5 rounded-full bg-accent" />}
+            </span>
+            <span className="min-w-0 flex-1">
+              <span className="block text-base font-semibold leading-6">{o.title}</span>
+              {o.hint && <span className="block text-base leading-6 text-muted">{o.hint}</span>}
+            </span>
+          </button>
+        );
+      })}
+    </div>
+  );
+}
+
+/** Denetimli açılır bölüm (düğme + aria-expanded): açık durumu üst bileşende tutulan yerlerde (ör. canlı çıktı bağlantısı açıklığa bağlı). */
+export function Disclosure({ title, summary, open, onToggle, children, testId }: { title: string; summary?: ReactNode; open: boolean; onToggle: () => void; children: ReactNode; testId?: string }) {
+  return (
+    <div data-testid={testId}>
+      <button type="button" onClick={onToggle} aria-expanded={open} className="flex min-h-11 w-full cursor-pointer items-center gap-2 rounded-[10px] text-left text-base font-semibold text-fg hover:text-accent2">
+        <ChevronDown aria-hidden className={clsx("h-4 w-4 shrink-0 text-muted transition-transform", !open && "-rotate-90")} />
+        <span>{title}</span>
+        {summary && <span className="ml-auto flex items-center gap-2 text-sm font-normal text-muted">{summary}</span>}
+      </button>
+      {open && <div className="space-y-3 pb-2 pt-2">{children}</div>}
+    </div>
+  );
+}
+
+/** Panoya kopyalar. Güvenli olmayan adreste (ağdaki telefondan http) `navigator.clipboard` yoktur: gizli alan + execCommand yedeği. */
+export async function copyText(text: string): Promise<boolean> {
+  try {
+    if (navigator.clipboard?.writeText) {
+      await navigator.clipboard.writeText(text);
+      return true;
+    }
+  } catch {
+    // yedeğe geç
+  }
+  try {
+    const ta = document.createElement("textarea");
+    ta.value = text;
+    ta.setAttribute("readonly", "");
+    ta.style.cssText = "position:fixed;top:0;left:0;opacity:0;pointer-events:none";
+    document.body.appendChild(ta);
+    ta.select();
+    const ok = document.execCommand("copy");
+    ta.remove();
+    return ok;
+  } catch {
+    return false;
+  }
 }
