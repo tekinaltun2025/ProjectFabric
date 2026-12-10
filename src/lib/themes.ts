@@ -187,6 +187,12 @@ export const TYPE_COLORS = {
   dark: { module: "#9AA5FF", feature: "#5CC4F0", data_model: "#52D1A0", integration: "#F58BC0", rule: "#F0C050", screen: "#B79CF5" },
 } as const;
 
+/**
+ * Kodla bölümünün canlı çıktı ve fark alanı: her temada koyu zeminli (terminal gibi). Tema başına değişmez, bu yüzden tek takım.
+ * Kontrast kuralları scripts/test-themes.ts içinde (yazı ≥ 7, ikincil ve vurgu renkleri ≥ 4,5).
+ */
+export const TERMINAL = { termBg: "#0D1117", termFg: "#E6EDF3", termMuted: "#9AA7B6", termTool: "#8DB4FF", termError: "#FF9A9A", termAdded: "#5FD39A" } as const;
+
 const kebab = (k: string) => k.replace(/[A-Z]/g, (m) => "-" + m.toLowerCase());
 
 /** Tüm temaların CSS'i: [data-design="yeni"][data-theme="<kimlik>"] altında değişkenler. layout.tsx <style> içine basar. */
@@ -198,7 +204,10 @@ export function themesCss(): string {
     const types = Object.entries(TYPE_COLORS[t.dark ? "dark" : "light"])
       .map(([k, v]) => `--type-${k.replace("_", "-")}:${v};`)
       .join("");
+    const term = Object.entries(TERMINAL)
+      .map(([k, v]) => `--color-${kebab(k)}:${v};`)
+      .join("");
     const shadow = t.dark ? "0 10px 32px rgba(0,0,0,.45)" : "0 10px 32px rgba(26,34,48,.14)";
-    return `[data-design="yeni"][data-theme="${t.id}"]{color-scheme:${t.dark ? "dark" : "light"};${vars}${types}--shadow-float:${shadow};--scroll-thumb:${t.tokens.edgeStrong};--rf-dim:${t.tokens.muted};}`;
+    return `[data-design="yeni"][data-theme="${t.id}"]{color-scheme:${t.dark ? "dark" : "light"};${vars}${term}${types}--shadow-float:${shadow};--scroll-thumb:${t.tokens.edgeStrong};--rf-dim:${t.tokens.muted};}`;
   }).join("\n");
 }

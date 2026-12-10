@@ -18,6 +18,14 @@
   --color-on-primary: #ffffff;
   --color-on-accent: #ffffff;
   --color-focus: #6366f1;
+  /* Kodla bölümünün koyu çıktı alanı (yalnız yeni tasarım kullanır; her temada aynı, bkz. lib/themes.ts TERMINAL). */
+  --color-term-bg: #0d1117;
+  --color-term-fg: #e6edf3;
+  --color-term-muted: #9aa7b6;
+  --color-term-tool: #8db4ff;
+  --color-term-error: #ff9a9a;
+  --color-term-added: #5fd39a;
+  --ease-out: cubic-bezier(0.23, 1, 0.32, 1);
 }
 
 /* Klasik tasarım: kendi sabit renkleri (yukarıdaki @theme değerleri) ve koyu renk şeması. */
@@ -152,21 +160,22 @@ body {
   height: 20px;
 }
 
+/* Soluklaşmalar 0,7 görünürlükten başlar: sekme arka plandayken animasyon ilerlemese de içerik okunur kalır. */
 @keyframes pes-fade {
-  from { opacity: 0; }
+  from { opacity: 0.7; }
   to { opacity: 1; }
 }
 @keyframes pes-drawer {
-  from { opacity: 0; transform: translateX(24px); }
+  from { opacity: 0.7; transform: translateX(24px); }
   to { opacity: 1; transform: translateX(0); }
 }
 @keyframes pes-rise {
-  from { opacity: 0; transform: translateY(12px); }
+  from { opacity: 0.7; transform: translateY(12px); }
   to { opacity: 1; transform: translateY(0); }
 }
-.anim-fade { animation: pes-fade 120ms ease-out; }
-.anim-drawer { animation: pes-drawer 180ms ease-out; }
-.anim-rise { animation: pes-rise 220ms ease-out; }
+.anim-fade { animation: pes-fade 120ms var(--ease-out); }
+.anim-drawer { animation: pes-drawer 180ms var(--ease-out); }
+.anim-rise { animation: pes-rise 220ms var(--ease-out); }
 
 @media (prefers-reduced-motion: reduce) {
   [data-design="yeni"] *,

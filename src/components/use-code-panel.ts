@@ -45,6 +45,8 @@ export interface CodePanelArgs {
   onAccepted: (versionNumber: number | null, message?: string) => void;
   /** Test çalıştırması bitti ya da kabul edildi: harita/dashboard "testler kalıyor" ve "bozuldu" bilgisini tazeler. */
   onTestsChanged: () => void;
+  /** "Kabul et" sonrası bildirimdeki durum adları (klasik: "Doğrulandı" / "Tamamlandı"; yeni tasarım kendi durum adlarını verir). */
+  words?: { verified: string; done: string };
 }
 
 export const isLocalUrl = (u: string) => {
@@ -132,7 +134,7 @@ export function useLogStream(key: string | null, makeUrl: (offset: number) => st
   return { lines, trimmed };
 }
 
-export function useCodePanel({ projectId, nodes, visible, onCodingNodes, onAccepted, onTestsChanged }: CodePanelArgs) {
+export function useCodePanel({ projectId, nodes, visible, onCodingNodes, onAccepted, onTestsChanged, words = { verified: "Doğrulandı", done: "Tamamlandı" } }: CodePanelArgs) {
   const [agents, setAgents] = useState<{ list: AgentInfoDto[]; config: AgentConfig } | null>(null);
   const [profiles, setProfiles] = useState<ProfileDto[]>([]);
   const [ws, setWs] = useState<WorkspaceDto | null | undefined>(undefined);
@@ -305,11 +307,14 @@ export function useCodePanel({ projectId, nodes, visible, onCodingNodes, onAccep
     setPathBusy(true);
     setPathError(null);
     try {
-      const { workspace } = await clientApi.saveWorkspace(projectId, { path: pathInput, testCommand: cmdInput, testResultFile: resultInput });
+      // İlk kayıtta test ayarları da gider; kayıtlı klasörü değiştirirken yalnız yol gider (test ayarı silinmez).
+      const { workspace } = await clientApi.saveWorkspace(projectId, ws ? { path: pathInput } : { path: pathInput, testCommand: cmdInput, testResultFile: resultInput });
       setWs(workspace);
       void reload();
+      return true;
     } catch (e) {
       setPathError(e instanceof Error ? e.message : String(e));
+      return false;
     } finally {
       setPathBusy(false);
     }
@@ -379,7 +384,7 @@ export function useCodePanel({ projectId, nodes, visible, onCodingNodes, onAccep
     setActError(null);
     try {
       const res = await clientApi.acceptRun(projectId, pending.id, [...checked], force);
-      const parts = [res.mode === "verified" ? "Düğümler \"Doğrulandı\" oldu." : "Düğümler \"Tamamlandı\" olarak işlendi (testler doğrulamadı)."];
+      const parts = [res.mode === "verified" ? `Düğümler "${words.verified}" oldu.` : `Düğümler "${words.done}" olarak işlendi (testler doğrulamadı).`];
       if (res.downgraded.length > 0) parts.push(`${res.downgraded.map((d) => nodeTitle(d.nodeId)).join(", ")}: ${res.downgraded[0].reason}`);
       setNotice(parts.join(" "));
       onAccepted(res.version?.versionNumber ?? null, parts.join(" "));

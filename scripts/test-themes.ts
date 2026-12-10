@@ -6,7 +6,7 @@
  * düğüm türü şeritleri / panel >= 3, tür ve tema kimlikleri benzersiz.
  */
 import assert from "node:assert/strict";
-import { THEMES, TYPE_COLORS, themeById, themesCss } from "../src/lib/themes";
+import { TERMINAL, THEMES, TYPE_COLORS, themeById, themesCss } from "../src/lib/themes";
 
 const lin = (c: number) => (c <= 0.03928 ? c / 12.92 : ((c + 0.055) / 1.055) ** 2.4);
 export function luminance(hex: string): number {
@@ -34,6 +34,7 @@ const RULES: Rule[] = [
 ];
 
 const fails: string[] = [];
+const css0 = themesCss();
 const rows: string[] = [];
 for (const t of THEMES) {
   const tok = t.tokens as unknown as Record<string, string>;
@@ -50,6 +51,13 @@ for (const t of THEMES) {
   rows.push(`${t.id.padEnd(12)} ${t.dark ? "koyu " : "açık "} fg/bg ${contrast(tok.fg, tok.bg).toFixed(1).padStart(5)}  muted/panel ${contrast(tok.muted, tok.panel).toFixed(1).padStart(4)}  onPrimary ${contrast(tok.onPrimary, tok.primary).toFixed(1).padStart(5)}  onAccent ${contrast(tok.onAccent, tok.accent).toFixed(1).padStart(4)}  accent2/bg ${contrast(tok.accent2, tok.bg).toFixed(1).padStart(4)}  edgeStrong/panel ${contrast(tok.edgeStrong, tok.panel).toFixed(1).padStart(4)}  durum(min) ${Math.min(...["added", "modified", "removed"].map((k) => contrast(tok[k], tok.panel))).toFixed(1)}`);
 }
 console.log(rows.join("\n"));
+
+// Kodla bölümünün koyu çıktı alanı (tema başına değişmez): yazı ≥ 7, ikincil ve vurgu renkleri ≥ 4,5.
+for (const [k, min] of [["termFg", 7], ["termMuted", 4.5], ["termTool", 4.5], ["termError", 4.5], ["termAdded", 4.5]] as const) {
+  const c = contrast(TERMINAL[k], TERMINAL.termBg);
+  if (c < min) fails.push(`terminal: ${k}/termBg = ${c.toFixed(2)} (en az ${min})`);
+}
+for (const t of THEMES) if (!css0.includes(`--color-term-bg:${TERMINAL.termBg}`)) fails.push(`${t.id}: terminal token CSS'e basılmadı`);
 
 assert.equal(THEMES.length, 12, "on iki tema");
 assert.equal(new Set(THEMES.map((t) => t.id)).size, THEMES.length, "tema kimlikleri benzersiz");
