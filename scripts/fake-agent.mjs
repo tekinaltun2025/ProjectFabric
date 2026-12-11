@@ -94,7 +94,7 @@ const cases = ids.flatMap((id) => ["ölçüt bir", "ölçüt iki"].map((c) => \`
 fs.writeFileSync("junit.xml", \`<?xml version="1.0"?><testsuites><testsuite name="fake" tests="\${cases.length}">\${cases.join("")}</testsuite></testsuites>\`);
 for (let i = 0; i < 300; i++) console.log("ilerleme satırı " + i);
 for (const id of failIds) console.log("\\u001b[31mKALDI\\u001b[0m " + id + ": beklenen 1, gelen 2");
-process.exit(failIds.length ? 1 : 0);
+process.exitCode = failIds.length ? 1 : 0; // process.exit() değil: ebeveyn geç okursa yazılmamış çıktı kesilir
 `
     );
   }
