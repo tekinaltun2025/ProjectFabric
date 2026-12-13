@@ -1,7 +1,8 @@
 /**
  * Antigravity CLI bağdaştırıcısı (Gemini CLI'nin yerine).
  * Kaynaklar: https://antigravity.google/docs/cli/headless/ ve https://antigravity.google/docs/cli/reference/
- * Doğrulama tarihi: 2026-12-13. Gerçek görev çalıştırması DENENMEDİ; bu makinede kurulu değil.
+ * Doğrulama tarihi: 2026-12-13. Gerçek görev çalıştırması DENENMEDİ. Kurulu (1.5.30); girişsiz çalıştırma doğrulandı: akış bayrakları kabul edilir,
+ * çıktı `{"event":"result","result":{"status":"ERROR","error":"authentication failed or timed out",...}}` olur (hata metni `result.error` alanında).
  *
  * Komut: agy --input-format stream-json --output-format stream-json --mode accept-edits     (görev stdin'den, JSON satırı)
  *
