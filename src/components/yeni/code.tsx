@@ -185,7 +185,8 @@ function AgentStep({ c, n, open, onToggle, onOpenSettings }: { c: CodePanelApi; 
             onChange={(v) => void saveChoice({ agentId: v || null, ...(ws.modelProfileId ? { modelProfileId: null } : {}) })}
             options={[
               { value: "", title: `Genel ayardaki usta (${agentLabel(agents.config.defaultAgentId)})` },
-              ...agents.list.map((a) => ({ value: a.id, title: agentTitle(a), disabled: !a.detect.installed })),
+              // Özel komut her zaman seçilebilir; komut yoksa aşağıdaki bilgi satırı Ayarlar'a yönlendirir. Öteki kurulu olmayan ustalar kilitli.
+              ...agents.list.map((a) => ({ value: a.id, title: agentTitle(a), disabled: a.id !== "custom" && !a.detect.installed })),
             ]}
           />
           {ws.agentNotice && <Notice tone="modified">{ws.agentNotice}</Notice>}

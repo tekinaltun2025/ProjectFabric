@@ -135,6 +135,17 @@ function AgentPart() {
   if (!form || !agents || !saved || !defAgent) {
     return error ? <Notice tone="removed" role="alert">{error}</Notice> : <div className="flex justify-center py-12"><Spinner className="h-6 w-6 text-accent2" /></div>;
   }
+  // "Özel komut" seçilince seçeneğin hemen altında, ayrıca ustalar listesinde (seçili değilken) gösterilir.
+  const customFields = (
+    <div className="space-y-4 rounded-[14px] border border-edge p-4" data-testid="custom-fields">
+      <Field label="Komut" hint="Tam yol ya da bilgisayarda kurulu bir komut adı. Yalnız komutun kendisi. Özel komut varsayılansa ve burası boşsa Kaydet reddeder.">
+        <Input value={form.customCommand} onChange={(e) => set("customCommand", e.target.value)} placeholder="/usr/local/bin/benim-ustam" autoComplete="off" spellCheck={false} />
+      </Field>
+      <Field label="Argümanlar" hint="Boşlukla bölünür, tırnak kullanılabilir. Görev metni ustaya yazı akışıyla verilir; görev dosyasının yolu için {TASK_FILE} yaz.">
+        <Input value={form.customArgs} onChange={(e) => set("customArgs", e.target.value)} placeholder={`--mod "ince ayar" {TASK_FILE}`} autoComplete="off" spellCheck={false} />
+      </Field>
+    </div>
+  );
   return (
     <form
       className="space-y-8"
@@ -147,7 +158,7 @@ function AgentPart() {
 
       <section aria-label="Varsayılan usta" className="space-y-3">
         <h3 className="text-[17px] font-semibold leading-6">Varsayılan usta</h3>
-        <p className="text-base text-muted">Projeler, Kodla bölümünde kendi ustasını seçmedikçe bunu kullanır. Kurulu olmayan seçilemez. Kendi komutunu kullanacaksan önce aşağıda Özel komut'un yolunu yaz.</p>
+        <p className="text-base text-muted">Projeler, Kodla bölümünde kendi ustasını seçmedikçe bunu kullanır. Kurulu olmayan seçilemez. Kendi komutunu kullanacaksan Özel komut'u seç; komut alanları seçeneğin altında açılır.</p>
         {notices.map((n) => <Notice key={n} tone="modified">{n}</Notice>)}
         <ChoiceList
           label="Varsayılan usta"
@@ -157,7 +168,9 @@ function AgentPart() {
             value: a.id,
             title: agentTitle(a),
             hint: a.description,
-            disabled: !a.detect.installed && a.id !== saved.defaultAgentId && !(a.id === "custom" ? form.customCommand : form.commandPaths[a.id]),
+            // Özel komut her zaman seçilebilir (komutu seçtikten sonra yazarsın); kurulu olmayan öteki ustalar kilitli kalır.
+            disabled: a.id !== "custom" && !a.detect.installed && a.id !== saved.defaultAgentId && !form.commandPaths[a.id],
+            extra: a.id === "custom" ? customFields : undefined,
           }))}
         />
       </section>
@@ -187,15 +200,10 @@ function AgentPart() {
                         spellCheck={false}
                       />
                     </Field>
+                  ) : form.defaultAgentId === "custom" ? (
+                    <p className="text-base text-muted">Komut ve argümanlar yukarıda, Özel komut seçeneğinin altında.</p>
                   ) : (
-                    <>
-                      <Field label="Komut" hint="Tam yol ya da bilgisayarda kurulu bir komut adı. Yalnız komutun kendisi.">
-                        <Input value={form.customCommand} onChange={(e) => set("customCommand", e.target.value)} placeholder="/usr/local/bin/benim-ustam" autoComplete="off" spellCheck={false} />
-                      </Field>
-                      <Field label="Argümanlar" hint="Boşlukla bölünür, tırnak kullanılabilir. Görev metni ustaya yazı akışıyla verilir; görev dosyasının yolu için {TASK_FILE} yaz.">
-                        <Input value={form.customArgs} onChange={(e) => set("customArgs", e.target.value)} placeholder={`--mod "ince ayar" {TASK_FILE}`} autoComplete="off" spellCheck={false} />
-                      </Field>
-                    </>
+                    customFields
                   )}
                   <p className="text-sm text-muted">{a.supportsCustomModel ? "Model bağlantısı: " : "Model bağlantısı kapalı. "}{a.customModelNote}</p>
                   <p className="text-sm text-muted">Doğrulama ({a.verification.verifiedAt}): {a.verification.sources.join(" · ")}</p>

@@ -3,7 +3,7 @@
 import * as Dialog from "@radix-ui/react-dialog";
 import { AlertTriangle, CheckCircle2, ChevronDown, Info, Loader2, X } from "lucide-react";
 import clsx from "clsx";
-import { useEffect, useRef, useState } from "react";
+import { Fragment, useEffect, useRef, useState } from "react";
 import type { ButtonHTMLAttributes, InputHTMLAttributes, ReactNode, Ref, SelectHTMLAttributes, TextareaHTMLAttributes } from "react";
 
 /**
@@ -308,6 +308,8 @@ export interface ChoiceOption<T extends string> {
   title: string;
   hint?: string;
   disabled?: boolean;
+  /** Yalnız bu seçenek seçiliyken, satırın hemen altında gösterilir (ör. o seçeneğin ayar alanları). */
+  extra?: ReactNode;
 }
 
 /**
@@ -331,8 +333,8 @@ export function ChoiceList<T extends string>({ label, value, onChange, options, 
       {options.map((o, i) => {
         const on = i === selectedIdx;
         return (
+          <Fragment key={o.value}>
           <button
-            key={o.value}
             ref={(el) => {
               refs.current[i] = el;
             }}
@@ -370,6 +372,8 @@ export function ChoiceList<T extends string>({ label, value, onChange, options, 
               {o.hint && <span className="block text-base leading-6 text-muted">{o.hint}</span>}
             </span>
           </button>
+          {on && o.extra}
+          </Fragment>
         );
       })}
     </div>

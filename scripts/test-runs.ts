@@ -110,8 +110,12 @@ async function main() {
     await rejects(startRun(p.id, U), 400, /Claude Code bu bilgisayarda bulunamadı/, "kurulu değil");
     saveAgentConfig(U, { defaultAgentId: "codex", memoryLimitEnabled: false });
     if (!(await (await import("../src/lib/agents")).getAdapter("codex")!.detect()).installed) await rejects(startRun(p.id, U), 400, /codex/, "kurulu değil + ipucu");
-    saveAgentConfig(U, { defaultAgentId: "custom", customCommand: "", customArgs: "", memoryLimitEnabled: false });
+    // Özel komut komutsuz varsayılan olarak kaydedilemez; projede seçilebilir (Kodla panelinde kilitli değil) ve çalıştırma anlaşılır iletiyle reddedilir.
+    assert.throws(() => saveAgentConfig(U, { defaultAgentId: "custom", customCommand: "", customArgs: "", memoryLimitEnabled: false }), /Özel komut seçildi ama Komut alanı boş/);
+    saveAgentConfig(U, { defaultAgentId: "claude-code", customCommand: "", customArgs: "", memoryLimitEnabled: false });
+    await setWorkspace(p.id, U, { agentId: "custom" });
     await rejects(startRun(p.id, U), 400, /Özel komut bu bilgisayarda bulunamadı/, "özel komut boş");
+    await setWorkspace(p.id, U, { agentId: null });
     assert.equal(listRuns(p.id).length, 0, "reddedilen başlatma kayıt bırakmaz");
     console.log("PASS K-02a: kurulu olmayan ajan ve boş özel komut başlamaz, ipucu verir");
 

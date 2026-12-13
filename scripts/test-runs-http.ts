@@ -135,6 +135,9 @@ async function main() {
     assert.equal((await call("PUT", "/api/agents/settings", { defaultAgentId: "custom", customCommand: node, customArgs: `${AGENT} ${args}`, memoryLimitEnabled: false, timeoutSeconds: 60, ...extra })).status, 200);
   r = await call("PUT", "/api/agents/settings", { defaultAgentId: "yok" });
   assert.equal(r.status, 400);
+  r = await call("PUT", "/api/agents/settings", { defaultAgentId: "custom", customCommand: "" });
+  assert.equal(r.status, 400);
+  assert.match((await j<{ error: string }>(r)).error, /Özel komut seçildi ama Komut alanı boş/, "Özel komut komutsuz kaydedilmez, ileti anlaşılır");
   r = await call("PUT", "/api/agents/settings", { defaultAgentId: "gemini" });
   assert.equal(r.status, 400, "kaldırılan Gemini CLI yeni kayıtta seçilemez");
   r = await call("PUT", "/api/agents/settings", { customCommand: "./goreli" });
@@ -185,7 +188,7 @@ async function main() {
 
   // --- Antigravity: görev stdin'e akış kipi JSON satırı olarak gider, sonuç bloğu result.response'tan okunur ---
   const agyWrap = path.join(tmp, "agy-sahte");
-  fs.writeFileSync(agyWrap, `#!/bin/sh\nexec "${node}" "${AGENT}" --argv-out "${outside}/agy-argv.json" "$@"\n`, { mode: 0o755 });
+  fs.writeFileSync(agyWrap, `#!/bin/sh\n[ "$1" = "--version" ] && { echo "agy-sahte 0"; exit 0; } # detect() sürüm sorar; sahte ajan çalışmasın\nexec "${node}" "${AGENT}" --argv-out "${outside}/agy-argv.json" "$@"\n`, { mode: 0o755 });
   assert.equal((await call("PUT", "/api/agents/settings", { defaultAgentId: "antigravity", commandPaths: { antigravity: agyWrap }, memoryLimitEnabled: false, timeoutSeconds: 60 })).status, 200);
   r = await call("POST", `/api/projects/${pid}/runs`, {});
   assert.equal(r.status, 201);

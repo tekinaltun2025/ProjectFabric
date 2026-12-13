@@ -40,6 +40,9 @@ export function validateAgentConfig(input: unknown): AgentConfig {
   if (cfg.customCommand.includes("\0") || (cfg.customCommand !== "" && !path.isAbsolute(cfg.customCommand) && cfg.customCommand.includes("/"))) {
     throw new ApiError("Özel komut mutlak yol ya da PATH'te bulunan çıplak ad olmalı.", 400);
   }
+  if (cfg.defaultAgentId === "custom" && cfg.customCommand.trim() === "") {
+    throw new ApiError("Varsayılan usta olarak Özel komut seçildi ama Komut alanı boş. Çalıştırılacak programın yolunu ya da adını yazın.", 400);
+  }
   if (/\s/.test(cfg.customCommand)) throw new ApiError("Özel komut alanına yalnız komutun kendisini yazın; argümanlar ayrı alandadır.", 400);
   try {
     splitArgs(cfg.customArgs);

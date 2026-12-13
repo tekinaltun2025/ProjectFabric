@@ -198,6 +198,11 @@ async function main() {
   assert.throws(() => validateAgentConfig({ defaultAgentId: "yok" }), /Bilinmeyen/);
   assert.throws(() => validateAgentConfig({ defaultAgentId: "gemini" }), /Bilinmeyen/, "yeni kayıtta eski kimlik reddedilir");
   assert.throws(() => validateAgentConfig({ customCommand: "a b" }), /yalnız komutun/);
+  // Özel komut varsayılan seçilebilir ama komut boşken kayıt reddedilir (arayüzde seçenek kilitli değil)
+  assert.throws(() => validateAgentConfig({ defaultAgentId: "custom" }), /Özel komut seçildi ama Komut alanı boş/);
+  assert.throws(() => validateAgentConfig({ defaultAgentId: "custom", customCommand: "   " }), /Komut alanı boş/);
+  assert.equal(validateAgentConfig({ defaultAgentId: "custom", customCommand: "benim-ustam" }).defaultAgentId, "custom");
+  assert.equal(validateAgentConfig({ customCommand: "" }).defaultAgentId, "claude-code", "özel komut varsayılan değilse komut boş olabilir");
   assert.throws(() => validateAgentConfig({ customCommand: "./x" }), /mutlak/);
   assert.throws(() => validateAgentConfig({ customArgs: `"a` }), /tırnak/);
   assert.throws(() => validateAgentConfig({ commandPaths: { codex: "göreli/yol" } }), /mutlak/);

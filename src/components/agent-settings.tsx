@@ -25,8 +25,8 @@ export default function AgentSettings() {
         <Field label="Varsayılan ajan" hint="Projeler, Kodla sekmesinde kendi ajanını seçmedikçe bunu kullanır. Kurulu olmayan seçilemez.">
           <Select className="w-full" value={form.defaultAgentId} onChange={(e) => set("defaultAgentId", e.target.value)}>
             {agents.map((a) => (
-              <option key={a.id} value={a.id} disabled={!a.detect.installed && a.id !== saved.defaultAgentId && !(a.id === "custom" ? form.customCommand : form.commandPaths[a.id])}>
-                {a.label}{a.detect.installed ? "" : " (kurulu değil)"}
+              <option key={a.id} value={a.id} disabled={!a.detect.installed && a.id !== "custom" && a.id !== saved.defaultAgentId && !form.commandPaths[a.id]}>
+                {a.label}{a.detect.installed ? "" : a.id === "custom" ? " (komut girilmeli)" : " (kurulu değil)"}
               </option>
             ))}
           </Select>

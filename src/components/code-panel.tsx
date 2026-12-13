@@ -88,8 +88,8 @@ export default function CodePanel({ projectId, nodes, visible, onCodingNodes, on
         >
           <option value="">Genel ayar ({agentLabel(agents.config.defaultAgentId)})</option>
           {agents.list.map((a) => (
-            <option key={a.id} value={a.id} disabled={!a.detect.installed}>
-              {a.label}{a.detect.installed ? "" : " (kurulu değil)"}
+            <option key={a.id} value={a.id} disabled={!a.detect.installed && a.id !== "custom"}>
+              {a.label}{a.detect.installed ? "" : a.id === "custom" ? " (komut Ayarlar'da girilmeli)" : " (kurulu değil)"}
             </option>
           ))}
         </Select>
