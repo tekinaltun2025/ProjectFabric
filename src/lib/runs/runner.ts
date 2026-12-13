@@ -4,8 +4,8 @@ import { eq } from "drizzle-orm";
 import { getDb, schema } from "../db";
 import { ApiError, newId, now } from "../api-utils";
 import { buildChildEnv, resolveCommand, splitArgs } from "../agents/exec";
-import { getAdapter, type AgentAdapter } from "../agents";
-import { commandOverrideFor, getAgentConfig, type AgentConfig } from "../agents/settings";
+import { getAdapter, stdinPayload, type AgentAdapter } from "../agents";
+import { commandOverrideFor, getAgentConfig, unknownAgentNotice, type AgentConfig } from "../agents/settings";
 import { getProfileRow } from "../agents/profiles";
 import { preflightProfile, preflightSummary } from "../agents/preflight";
 import { getLatestVersion, getProjectRow } from "../projects";
@@ -14,7 +14,7 @@ import { dirtyPaths, headCommit } from "./git";
 import { readJUnitFile } from "./junit";
 import { readTailLines } from "./log";
 import { runsDir } from "./paths";
-import { killGroup, launchSupervised, memoryWrap, wrapWithMemoryLimit, type ProcOutcome, type SupervisedProc } from "./process";
+import { killGroup, launchSupervised, memoryWrap, note, wrapWithMemoryLimit, type ProcOutcome, type SupervisedProc } from "./process";
 import { recordManualChecks, recordNodeTests } from "./records";
 import { FINISHED, activePlanRow, getPlanRow, getRunRow, latestRunRow, markInterrupted, parseSteps, planHasUndecidedRun, planStructures, runDto, updateRun, type RunDto, type RunStatus } from "./store";
 import { testRunDto, updateTestRun, type StoredResult, type TestRunDto, type TestStatus } from "./test-store";
@@ -110,6 +110,8 @@ interface TestCtx {
 interface AgentCtx extends TestCtx {
   agentId: string;
   adapter: AgentAdapter;
+  /** Projede kayıtlı usta artık yoksa genel ustaya düşüldüğünü anlatan not (run log'una yazılır). */
+  agentNotice?: string;
   detPath: string;
   customArgs?: string[];
   profile: { baseUrl: string; modelName: string; apiKey: string } | null;
@@ -130,7 +132,9 @@ async function loadTestCtx(projectId: string, userId: string): Promise<TestCtx &
 async function loadAgentCtx(projectId: string, userId: string): Promise<AgentCtx & { ws: WsRow }> {
   const base = await loadTestCtx(projectId, userId);
   const { ws, cfg } = base;
-  const agentId = ws.agentId ?? cfg.defaultAgentId;
+  // Projede kayıtlı usta artık yoksa (ör. kaldırılan "gemini") genel ustaya düşülür; çökme ya da sessiz başarısızlık yok.
+  const staleAgent = ws.agentId && !getAdapter(ws.agentId) ? ws.agentId : null;
+  const agentId = staleAgent ? cfg.defaultAgentId : ws.agentId ?? cfg.defaultAgentId;
   const adapter = getAdapter(agentId);
   if (!adapter) throw new ApiError(`Bilinmeyen kod ajanı: ${agentId}`, 400);
   const det = await adapter.detect(commandOverrideFor(cfg, agentId));
@@ -154,7 +158,7 @@ async function loadAgentCtx(projectId: string, userId: string): Promise<AgentCtx
     const pre = await preflightProfile(profile);
     if (!pre.ok) throw new ApiError(`Model bağlantısı ön denetimi başarısız ("${profileRow.label}"). ${preflightSummary(pre)}`, 400);
   }
-  return { ...base, agentId, adapter, detPath: det.path, customArgs, profile, maxFix: base.testCommand ? cfg.fixRounds : 0 };
+  return { ...base, agentId, adapter, agentNotice: staleAgent ? unknownAgentNotice(staleAgent, "proje") : undefined, detPath: det.path, customArgs, profile, maxFix: base.testCommand ? cfg.fixRounds : 0 };
 }
 
 /* ---------------- ajan turu ---------------- */
@@ -166,7 +170,8 @@ interface Prepared {
   logPath: string;
   exec: { command: string; args: string[] };
   env: NodeJS.ProcessEnv;
-  stdin: boolean;
+  /** Ajanın istediği stdin kipi (yoksa stdin kapalı). */
+  stdin: "task" | "task-json" | undefined;
   taskText: string;
   taskNodeIds: string[];
 }
@@ -193,6 +198,7 @@ async function prepareAgentLaunch(ctx: AgentCtx, task: { text: string; nodeIds: 
   fs.writeFileSync(taskFile, task.text, { mode: 0o600, flag: "wx" });
   const fd = fs.openSync(logPath, "a", 0o600);
   try {
+    if (ctx.agentNotice) note(fd, ctx.agentNotice);
     // Ajanın sunmadığı izin düzeyi (ör. başka ajana geçilmiş) varsayılana düşer; asla daha geniş izne.
     const permission = adapter.permissionOptions.some((o) => o.id === cfg.permission) ? cfg.permission : "varsayilan";
     const inv = adapter.buildInvocation({ cwd: ctx.cwd, taskFile, command: ctx.detPath, permission, customArgs: ctx.customArgs, allowedCommands: cfg.allowedCommands });
@@ -202,7 +208,7 @@ async function prepareAgentLaunch(ctx: AgentCtx, task: { text: string; nodeIds: 
     const exec = await memoryWrap({ command: inv.command, args: [...inv.args, ...(applied?.args ?? [])] }, cfg.memoryLimitEnabled, cfg.memoryMax, extraEnv);
     // Model bağlantısı seçiliyse ana bilgisayarın sağlayıcı anahtarları da aktarılmaz: çocukta yalnız o profilin anahtarı olur.
     const env = buildChildEnv(extraEnv, applied ? [] : adapter.envPassThrough);
-    return { runId, taskFile, fd, logPath, exec, env, stdin: inv.stdin === "task", taskText: task.text, taskNodeIds: task.nodeIds };
+    return { runId, taskFile, fd, logPath, exec, env, stdin: inv.stdin, taskText: task.text, taskNodeIds: task.nodeIds };
   } catch (e) {
     cleanupFiles(taskFile, fd);
     throw e;
@@ -255,7 +261,7 @@ function commitAgentLaunch(ctx: AgentCtx, p: Prepared, meta: RoundMeta, active: 
       exec: p.exec,
       cwd: ctx.cwd,
       env: p.env,
-      stdinText: p.stdin ? p.taskText : undefined,
+      stdinText: p.stdin ? stdinPayload(p.stdin, p.taskText) : undefined,
       logFd: p.fd,
       maxBytes: ctx.cfg.maxLogMb * 1024 * 1024,
       maxMbLabel: ctx.cfg.maxLogMb,

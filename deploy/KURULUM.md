@@ -182,15 +182,16 @@ Bunlar için ek kurulum komutu yoktur; yeni tablolar ve sütunlar ilk açılış
 
 - Çalıştırma kayıtları `~/.proje-evrim/runs/` altına yazılır (klasör otomatik oluşur, izin 700). Başka yer için unit dosyasına `Environment=STUDIO_RUNS_DIR=/yol` ekle.
 - Servisin `PATH`'i dardır (`~/.local/bin:/usr/local/bin:/usr/bin:/bin`). Ajan başka yere kuruluysa (örneğin npm genel klasörü) Ayarlar'da komutun TAM yolunu yaz.
-- Her ajan ayrıca kurulu ve giriş yapılmış olmalı (Claude Code için bir kez terminalde `claude`). Ajan kendi hesabıyla çalışır; ücret ve kota o sağlayıcıya aittir.
+- Her ajan ayrıca kurulu ve giriş yapılmış olmalı (Claude Code için bir kez terminalde `claude`; Antigravity CLI için `curl -fsSL https://antigravity.google/cli/install.sh | bash` ile kur, sonra bir kez terminalde `agy` ile Google hesabıyla giriş yap). Ajan kendi hesabıyla çalışır; ücret ve kota o sağlayıcıya aittir.
 - Bellek sınırı `systemd-run --user --scope` ile uygulanır (varsayılan 8G). Servis kullanıcı oturumu dışında çalışıyorsa sarma başarısız olabilir; o durumda Ayarlar'dan bellek sınırını kapat.
 - Ayarlar > "Kod ajanı" sekmesinden ajan seçilir, izin düzeyi ve sınırlar girilir. "Tüm izinleri atla" seçilince uyarı çıkar ve ayrıca onay kutusu ister. Claude Code için "Dosya düzenle + izinli komutlar" düzeyinde komut önekleri satır satır yazılır; yazılan komutlar çalışma klasörü dışına da yazabilir, yalnız güvendiklerini ekle.
+- Eski sürümde seçilmiş Gemini CLI ustası artık yok: genel ayarda ya da projede kayıtlıysa uygulama Claude Code'a döner ve ekranda bunu anlatan bir not gösterir; eski çalıştırma kayıtları okunmaya devam eder. Yerine Antigravity CLI'yi seç.
 - Servis durdurulurken çalışan ajanın süreç grubu öldürülür; kayıt "yarıda kesildi" olur (adım 5'teki "Servis durdurma").
 - Yeni tablo ve sütunlar (`project_workspaces.model_profile_id`, `agent_model_profiles` vb.) eklemelidir; mevcut satırlar değişmez.
 
 **Ücretsiz kodlama yolu (yerel ya da kendi adresin).** Uygulama kendi kod ajanını getirmez; senin tarafında şunlar gerekir:
 
-1. Özel model bağlantısı kabul eden bir ajan kurulu olmalı. Şu an doğrulanmış olanlar: Aider ve "Özel komut". Claude Code, Codex CLI ve Gemini CLI bu bağlantıyı almaz (nedenleri Ayarlar > Kod ajanı sekmesinde her ajanın altında yazar). OpenCode ve Cursor CLI henüz eklenmedi.
+1. Özel model bağlantısı kabul eden bir ajan kurulu olmalı. Şu an doğrulanmış olanlar: Aider ve "Özel komut". Claude Code, Codex CLI ve Antigravity CLI bu bağlantıyı almaz (nedenleri Ayarlar > Kod ajanı sekmesinde her ajanın altında yazar). OpenCode ve Cursor CLI henüz eklenmedi.
 2. OpenAI uyumlu bir model sunucusu çalışıyor olmalı (yerelde LM Studio ya da Ollama, ya da kendi adresin). Model **araç çağırmayı (tool calling)** desteklemeli; desteklemiyorsa "Kodla" başlamaz ve neden gösterilir.
 3. Sunucu `/models` ve `/chat/completions` uçlarını sunmalı. Varsayılan adresler: `http://localhost:1234/v1` (LM Studio), `http://localhost:11434/v1` (Ollama).
 4. Ayarlar > Kod ajanı > "Kodlama modeli bağlantıları" bölümünden bağlantıyı ekle ve "Bağlantıyı test et" ile üç adımı (adres, model, araç çağrısı) doğrula. Sonra projenin "Kodla" sekmesinde ajan ve bağlantıyı seç.

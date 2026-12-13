@@ -2,6 +2,7 @@ import { eq } from "drizzle-orm";
 import { getDb, schema } from "../db";
 import { ApiError, now } from "../api-utils";
 import { getAdapter } from "../agents";
+import { unknownAgentNotice } from "../agents/settings";
 import { getProfileRow } from "../agents/profiles";
 import { editProject, getLatestVersion, getProjectRow } from "../projects";
 import type { Op } from "../ops";
@@ -31,7 +32,10 @@ export interface WorkPlanDto {
 
 export interface WorkspaceDto {
   path: string;
+  /** Kayıtlı usta artık yoksa null (genel ayar); nedeni agentNotice'te. */
   agentId: string | null;
+  /** Projede kayıtlı usta kaldırılmışsa kullanıcıya gösterilecek not. */
+  agentNotice: string | null;
   /** K-02b: seçili model bağlantısı (agent_model_profiles.id) ya da null. */
   modelProfileId: string | null;
   lastCodedVersionId: string | null;
@@ -55,10 +59,12 @@ function workPlan(projectId: string, lastCodedVersionId: string | null, title: s
 export function getWorkspace(projectId: string, userId: string): WorkspaceDto | null {
   const project = getProjectRow(projectId, userId);
   const w = getDb().select().from(schema.projectWorkspaces).where(eq(schema.projectWorkspaces.projectId, projectId)).get();
+  const stale = w?.agentId && !getAdapter(w.agentId) ? w.agentId : null;
   return w
     ? {
         path: w.path,
-        agentId: w.agentId,
+        agentId: stale ? null : w.agentId,
+        agentNotice: stale ? unknownAgentNotice(stale, "proje") : null,
         modelProfileId: w.modelProfileId,
         lastCodedVersionId: w.lastCodedVersionId,
         testCommand: w.testCommand ?? "",

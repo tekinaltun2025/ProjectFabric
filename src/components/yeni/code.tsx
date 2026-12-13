@@ -188,6 +188,7 @@ function AgentStep({ c, n, open, onToggle, onOpenSettings }: { c: CodePanelApi; 
               ...agents.list.map((a) => ({ value: a.id, title: agentTitle(a), disabled: !a.detect.installed })),
             ]}
           />
+          {ws.agentNotice && <Notice tone="modified">{ws.agentNotice}</Notice>}
           {agent && <AgentInfo c={c} />}
           {agent?.supportsCustomModel && (
             <div className="space-y-3">

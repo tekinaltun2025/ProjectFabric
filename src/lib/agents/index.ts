@@ -1,8 +1,8 @@
 import { aider } from "./aider";
+import { antigravity } from "./antigravity";
 import { claudeCode } from "./claude-code";
 import { codex } from "./codex";
 import { custom } from "./custom";
-import { gemini } from "./gemini";
 import type { AgentAdapter } from "./types";
 
 /**
@@ -13,7 +13,7 @@ import type { AgentAdapter } from "./types";
  * - Cursor CLI: `agent -p`, `--force`, `--output-format` belgeli; ama komut adı (`agent` / `cursor-agent`) tutarsız ve görev metnini
  *   stdin/dosyadan verme yolu belgelenmemiş (yalnız komut satırı argümanı).
  */
-export const ADAPTERS: AgentAdapter[] = [claudeCode, codex, gemini, aider, custom];
+export const ADAPTERS: AgentAdapter[] = [claudeCode, codex, antigravity, aider, custom];
 export const DEFAULT_AGENT_ID = "claude-code";
 
 export function getAdapter(id: string): AgentAdapter | undefined {

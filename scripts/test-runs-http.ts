@@ -5,6 +5,7 @@
 import { APP_PORT, APP_URL, LLM_PORT, LLM_URL } from "./ports";
 import assert from "node:assert/strict";
 import { spawn, spawnSync, execFileSync, type ChildProcess } from "node:child_process";
+import Database from "better-sqlite3";
 import crypto from "node:crypto";
 import fs from "node:fs";
 import os from "node:os";
@@ -122,17 +123,20 @@ async function main() {
   let r = await call("GET", "/api/agents");
   assert.equal(r.status, 200);
   const ag = await j<{ agents: any[]; config: any }>(r);
-  assert.deepEqual(ag.agents.map((a) => a.id), ["claude-code", "codex", "gemini", "aider", "custom"]);
+  assert.deepEqual(ag.agents.map((a) => a.id), ["claude-code", "codex", "antigravity", "aider", "custom"]);
   for (const a of ag.agents) {
     assert.ok(a.sandbox && a.sandboxNote && a.verification.verifiedAt && Array.isArray(a.permissionOptions) && typeof a.detect.installed === "boolean");
     if (!a.detect.installed) assert.ok(a.detect.hint, `${a.id}: kurulu değilse ipucu`);
   }
   assert.ok(ag.agents.find((a) => a.id === "claude-code").permissionOptions.some((o: any) => o.id === "tum-izinler" && o.warning));
   assert.equal(ag.config.defaultAgentId, "claude-code");
+  assert.deepEqual((ag as { notices?: string[] }).notices, [], "eski usta kimliği yoksa not da yok");
   const useAgent = async (args: string, extra: Record<string, unknown> = {}) =>
     assert.equal((await call("PUT", "/api/agents/settings", { defaultAgentId: "custom", customCommand: node, customArgs: `${AGENT} ${args}`, memoryLimitEnabled: false, timeoutSeconds: 60, ...extra })).status, 200);
   r = await call("PUT", "/api/agents/settings", { defaultAgentId: "yok" });
   assert.equal(r.status, 400);
+  r = await call("PUT", "/api/agents/settings", { defaultAgentId: "gemini" });
+  assert.equal(r.status, 400, "kaldırılan Gemini CLI yeni kayıtta seçilemez");
   r = await call("PUT", "/api/agents/settings", { customCommand: "./goreli" });
   assert.equal(r.status, 400);
   r = await call("PUT", "/api/agents/settings", { defaultAgentId: "custom" }, { Origin: "https://baska.example" });
@@ -178,6 +182,42 @@ async function main() {
   r = await call("POST", `/api/projects/${pid}/runs`, {});
   assert.equal(r.status, 400);
   assert.match((await j<{ error: string }>(r)).error, /Claude Code bu bilgisayarda bulunamadı/);
+
+  // --- Antigravity: görev stdin'e akış kipi JSON satırı olarak gider, sonuç bloğu result.response'tan okunur ---
+  const agyWrap = path.join(tmp, "agy-sahte");
+  fs.writeFileSync(agyWrap, `#!/bin/sh\nexec "${node}" "${AGENT}" --argv-out "${outside}/agy-argv.json" "$@"\n`, { mode: 0o755 });
+  assert.equal((await call("PUT", "/api/agents/settings", { defaultAgentId: "antigravity", commandPaths: { antigravity: agyWrap }, memoryLimitEnabled: false, timeoutSeconds: 60 })).status, 200);
+  r = await call("POST", `/api/projects/${pid}/runs`, {});
+  assert.equal(r.status, 201);
+  const agyRun = (await j<{ run: { id: string } }>(r)).run;
+  const agyEvents = await readSse(await fetch(`${BASE}/api/projects/${pid}/runs/${agyRun.id}/stream`, { headers: { cookie } }));
+  assert.equal(agyEvents.at(-1)!.data.status, "done");
+  assert.ok(agyEvents.some((e) => e.event === "line" && e.data.parsed?.kind === "result" && /PROJE-EVRIM-SONUC/.test(e.data.parsed.text)), "result.response panele düz metin olarak geldi");
+  assert.deepEqual((JSON.parse(fs.readFileSync(path.join(outside, "agy-argv.json"), "utf8")) as string[]).slice(2), ["--input-format", "stream-json", "--output-format", "stream-json", "--mode", "accept-edits"]);
+  assert.match(fs.readFileSync(path.join(repo, "ajan-notu.txt"), "utf8"), /ids: .*ozl-a,ozl-b/, "görev JSON içinden doğru çıkarıldı");
+  const agyDto = (await j<{ runs: any[] }>(await call("GET", `/api/projects/${pid}/runs`))).runs.find((x) => x.id === agyRun.id);
+  assert.ok(agyDto.reportedDone.includes("ozl-a") && agyDto.reportedDone.includes("ozl-b"), "sonuç bloğu result.response içinden ayrıştırıldı");
+  assert.equal(agyDto.agentId, "antigravity");
+  assert.equal((await call("POST", `/api/projects/${pid}/runs/${agyRun.id}/revert`, {})).status, 200);
+  console.log("PASS Antigravity (HTTP): akış kipi argümanları, stdin'de JSON satırı, result.response -> panel ve sonuç bloğu, geri al");
+
+  // --- eski 'gemini' kimliği: projede kayıtlı olsa da çalıştırma genel ustaya düşer, log'a not yazılır ---
+  assert.equal((await call("PUT", "/api/agents/settings", { defaultAgentId: "custom", customCommand: node, customArgs: `${AGENT} --mode normal`, memoryLimitEnabled: false, timeoutSeconds: 60 })).status, 200);
+  const sqlite = new Database(dbPath);
+  sqlite.prepare("UPDATE project_workspaces SET agent_id = 'gemini' WHERE project_id = ?").run(pid);
+  sqlite.close();
+  const wsOld = (await j<{ workspace: { agentId: string | null; agentNotice: string | null } }>(await call("GET", `/api/projects/${pid}/workspace`))).workspace;
+  assert.equal(wsOld.agentId, null);
+  assert.match(wsOld.agentNotice ?? "", /"gemini" ustası artık desteklenmiyor/);
+  r = await call("POST", `/api/projects/${pid}/runs`, {});
+  assert.equal(r.status, 201, "eski usta kimliği çalıştırmayı engellemez");
+  const gemRun = (await j<{ run: { id: string; agentId: string } }>(r)).run;
+  assert.equal(gemRun.agentId, "custom");
+  const gemEvents = await readSse(await fetch(`${BASE}/api/projects/${pid}/runs/${gemRun.id}/stream`, { headers: { cookie } }));
+  assert.ok(gemEvents.some((e) => e.event === "line" && /\[studio\] .*"gemini" ustası artık desteklenmiyor/.test(e.data.text)), "log'da kullanıcıya görünür not");
+  assert.equal((await call("POST", `/api/projects/${pid}/runs/${gemRun.id}/revert`, {})).status, 200);
+  assert.equal((await call("PUT", `/api/projects/${pid}/workspace`, { agentId: null })).status, 200);
+  console.log("PASS eski 'gemini' (HTTP): proje çalışma alanında kayıtlı olsa da çalıştırma genel ustaya düşer, not hem DTO'da hem log'da");
 
   // --- kirli ağaç ---
   await useAgent(`--mode env --env-out ${outside}/env.json`);

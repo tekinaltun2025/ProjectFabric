@@ -42,8 +42,12 @@ export interface InvocationContext {
 export interface Invocation {
   command: string;
   args: string[];
-  /** "task" ise görev dosyasının içeriği sürecin stdin'ine yazılır. Görev asla argümana gömülmez. */
-  stdin?: "task";
+  /**
+   * "task": görev metni olduğu gibi sürecin stdin'ine yazılır ve stdin kapatılır.
+   * "task-json": görev, tek bir JSON satırına sarılıp yazılır (`{"event":"user","message":{"content":"<görev>"}}`); akış kipi isteyen ajanlar için.
+   * Görev asla argümana gömülmez.
+   */
+  stdin?: "task" | "task-json";
   /** Bağdaştırıcının açıkça verdiği ek ortam değişkenleri. */
   env?: Record<string, string>;
 }
@@ -96,6 +100,11 @@ export interface AgentAdapter {
   buildInvocation(ctx: InvocationContext): Invocation;
   /** İsteğe bağlı: ajanın yapılandırılmış çıktı satırını panel olayına çevirir. Tanımsızsa satır düz metindir. */
   parseLine?(line: string): AgentEvent | null;
+}
+
+/** Invocation.stdin kipine göre stdin'e yazılacak metin. */
+export function stdinPayload(mode: "task" | "task-json", taskText: string): string {
+  return mode === "task-json" ? `${JSON.stringify({ event: "user", message: { content: taskText } })}\n` : taskText;
 }
 
 export const PERMISSION_WARNING_ALL =

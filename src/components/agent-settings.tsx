@@ -2,11 +2,11 @@
 
 import { CheckCircle2, XCircle, PlugZap, Pencil, Trash2, Plus, AlertTriangle } from "lucide-react";
 import { Badge, Button, Field, Input, Select, Spinner, Textarea } from "./ui";
-import { PROFILE_TEMPLATES, useAgentSettings, useProfiles } from "./use-agent-settings";
+import { PROFILE_TEMPLATES, commandName, useAgentSettings, useProfiles } from "./use-agent-settings";
 
 /** Ayarlar > Kod ajanı sekmesi: ajan listesi, izinler, sınırlar ve kodlama modeli bağlantıları (Faz 4, K-02a / K-02b). */
 export default function AgentSettings() {
-  const { agents, saved, form, allowedText, setAllowedText, ack, setAck, saving, flash, error, set, defAgent, permOpt, needsAck, save } = useAgentSettings();
+  const { agents, notices, saved, form, allowedText, setAllowedText, ack, setAck, saving, flash, error, set, defAgent, permOpt, needsAck, save } = useAgentSettings();
 
   if (!form || !agents || !saved || !defAgent) {
     return error ? <p className="rounded-md border border-removed/40 bg-removed/10 p-2.5 text-xs text-removed">{error}</p> : <div className="flex justify-center py-8"><Spinner className="h-6 w-6 text-accent2" /></div>;
@@ -19,6 +19,9 @@ export default function AgentSettings() {
           <h3 className="text-sm font-semibold">Kod ajanı</h3>
           <p className="text-[11px] text-muted">"Kodla" bu ajanı bilgisayarınızda başlatır. Her ajan kendi hesabıyla çalışır; ücret ve kota o sağlayıcıya aittir.</p>
         </div>
+        {notices.map((n) => (
+          <p key={n} role="status" className="rounded-md border border-modified/40 bg-modified/10 p-2 text-[11px] leading-relaxed text-modified">{n}</p>
+        ))}
         <Field label="Varsayılan ajan" hint="Projeler, Kodla sekmesinde kendi ajanını seçmedikçe bunu kullanır. Kurulu olmayan seçilemez.">
           <Select className="w-full" value={form.defaultAgentId} onChange={(e) => set("defaultAgentId", e.target.value)}>
             {agents.map((a) => (
@@ -48,7 +51,7 @@ export default function AgentSettings() {
                   className="text-xs"
                   value={form.commandPaths[a.id] ?? ""}
                   onChange={(e) => set("commandPaths", { ...form.commandPaths, [a.id]: e.target.value })}
-                  placeholder={`Komutun tam yolu (boşsa PATH'te aranır), ör. /home/kullanici/.local/bin/${a.id === "claude-code" ? "claude" : a.id}`}
+                  placeholder={`Komutun tam yolu (boşsa PATH'te aranır), ör. /home/kullanici/.local/bin/${commandName(a.id)}`}
                 />
               ) : (
                 <div className="space-y-1.5">

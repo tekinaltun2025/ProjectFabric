@@ -11,11 +11,16 @@ export const PROFILE_TEMPLATES: { id: string; label: string; baseUrl: string }[]
   { id: "custom", label: "Özel adres", baseUrl: "" },
 ];
 
+/** Ajanın PATH'teki komut adı (yer tutucu metinler için). */
+export const commandName = (id: string) => ({ "claude-code": "claude", antigravity: "agy" } as Record<string, string>)[id] ?? id;
+
 /** Kod ajanı ayarı: ajan listesi, izin düzeyi, sınırlar (Faz 4, K-02a). Klasik ve yeni tasarım ortak kullanır. */
 export function useAgentSettings() {
   const [agents, setAgents] = useState<AgentInfoDto[] | null>(null);
   const [saved, setSaved] = useState<AgentConfig | null>(null);
   const [form, setForm] = useState<AgentConfig | null>(null);
+  /** Kayıtlı ama artık var olmayan usta kimliği gibi durumlarda sunucunun verdiği notlar. */
+  const [notices, setNotices] = useState<string[]>([]);
   const [allowedText, setAllowedText] = useState("");
   const [ack, setAck] = useState(false);
   const [saving, setSaving] = useState(false);
@@ -26,6 +31,7 @@ export function useAgentSettings() {
     try {
       const a = await clientApi.agents();
       setAgents(a.agents);
+      setNotices(a.notices);
       setSaved(a.config);
       setForm(a.config);
       setAllowedText(a.config.allowedCommands.join("\n"));
@@ -59,6 +65,7 @@ export function useAgentSettings() {
       setTimeout(() => setFlash(false), 2500);
       const a = await clientApi.agents();
       setAgents(a.agents);
+      setNotices(a.notices);
     } catch (e) {
       setError(errText(e));
     } finally {
@@ -66,7 +73,7 @@ export function useAgentSettings() {
     }
   };
 
-  return { agents, saved, form, allowedText, setAllowedText, ack, setAck, saving, flash, error, set, defAgent, permOpt, needsAck, allowedLines, save };
+  return { agents, notices, saved, form, allowedText, setAllowedText, ack, setAck, saving, flash, error, set, defAgent, permOpt, needsAck, allowedLines, save };
 }
 
 /** Kodlama modeli bağlantıları (K-02b). Anahtar yalnız sunucuda; burada hiç görünmez. Silmede `ask` ile onay alınır (klasikte tarayıcı penceresi). */

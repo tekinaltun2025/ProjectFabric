@@ -8,7 +8,7 @@ import { PROVIDER_PRESETS } from "@/lib/llm/providers";
 import { Badge, Button, Checkbox, ChoiceList, Field, Fold, Input, Notice, Page, PageHeader, Select, Spinner, Textarea } from "./ui";
 import { useLlmSettings } from "../use-llm-settings";
 import { agentTitle } from "./format";
-import { PROFILE_TEMPLATES, useAgentSettings, useProfiles } from "../use-agent-settings";
+import { PROFILE_TEMPLATES, commandName, useAgentSettings, useProfiles } from "../use-agent-settings";
 
 type Part = "model" | "agent" | "profiles";
 const PARTS: { id: Part; label: string }[] = [
@@ -131,7 +131,7 @@ function ModelPart() {
 /* ---------------- Kod ustası ---------------- */
 
 function AgentPart() {
-  const { agents, saved, form, allowedText, setAllowedText, ack, setAck, saving, flash, error, set, defAgent, permOpt, needsAck, save } = useAgentSettings();
+  const { agents, notices, saved, form, allowedText, setAllowedText, ack, setAck, saving, flash, error, set, defAgent, permOpt, needsAck, save } = useAgentSettings();
   if (!form || !agents || !saved || !defAgent) {
     return error ? <Notice tone="removed" role="alert">{error}</Notice> : <div className="flex justify-center py-12"><Spinner className="h-6 w-6 text-accent2" /></div>;
   }
@@ -148,6 +148,7 @@ function AgentPart() {
       <section aria-label="Varsayılan usta" className="space-y-3">
         <h3 className="text-[17px] font-semibold leading-6">Varsayılan usta</h3>
         <p className="text-base text-muted">Projeler, Kodla bölümünde kendi ustasını seçmedikçe bunu kullanır. Kurulu olmayan seçilemez. Kendi komutunu kullanacaksan önce aşağıda Özel komut'un yolunu yaz.</p>
+        {notices.map((n) => <Notice key={n} tone="modified">{n}</Notice>)}
         <ChoiceList
           label="Varsayılan usta"
           value={form.defaultAgentId}
@@ -181,7 +182,7 @@ function AgentPart() {
                       <Input
                         value={form.commandPaths[a.id] ?? ""}
                         onChange={(e) => set("commandPaths", { ...form.commandPaths, [a.id]: e.target.value })}
-                        placeholder={`/home/kullanici/.local/bin/${a.id === "claude-code" ? "claude" : a.id}`}
+                        placeholder={`/home/kullanici/.local/bin/${commandName(a.id)}`}
                         autoComplete="off"
                         spellCheck={false}
                       />

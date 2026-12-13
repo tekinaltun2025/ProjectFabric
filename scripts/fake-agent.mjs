@@ -14,6 +14,8 @@
  *   --pid-out <dosya>   slow/stubborn: kendi ve torun sürecin pid'lerini buraya yazar
  *   --argv-out <dosya>  argv kipi: aldığı argümanları (JSON) buraya yazar
  *   --task <dosya>      görevi dosyadan oku (verilmezse stdin)
+ *   --input-format stream-json  Antigravity akış kipi: stdin'in ilk satırı {"event":"user","message":{"content":"<görev>"}} olarak okunur
+ *     ve sonuç {"event":"result","result":{"status":"SUCCESS","response":...}} satırı olarak basılır (--output-format stream-json ile).
  */
 import fs from "node:fs";
 import path from "node:path";
@@ -28,7 +30,9 @@ if (opt("argv-out")) fs.writeFileSync(opt("argv-out"), JSON.stringify(argv));
 if (opt("env-out")) fs.writeFileSync(opt("env-out"), JSON.stringify(process.env));
 
 const taskFile = opt("task");
-const task = taskFile ? fs.readFileSync(taskFile, "utf8") : fs.readFileSync(0, "utf8");
+const streamIn = opt("input-format") === "stream-json";
+const rawIn = taskFile ? fs.readFileSync(taskFile, "utf8") : fs.readFileSync(0, "utf8");
+const task = streamIn ? JSON.parse(rawIn.split("\n")[0]).message.content : rawIn;
 // "Eklenecek düğümler" / "Değişen düğümler" bölümlerindeki `kimlik` değerleri
 const ids = [...task.matchAll(/^- `([^`]+)` /gm)].map((m) => m[1]).filter((id, i, a) => a.indexOf(id) === i);
 const taskIds = ids;
@@ -114,5 +118,8 @@ if (mode === "commit") {
   console.log("commit atıldı");
 }
 if (mode === "fail") { console.log("hata: bir şey bozuldu"); process.exit(3); }
-if (mode !== "noblock") console.log("Bitti.\n" + block([...taskIds, "uydurma-kimlik"]));
+if (streamIn) {
+  console.log(JSON.stringify({ event: "init", init: { cwd: process.cwd() } }));
+  console.log(JSON.stringify({ event: "result", result: { status: "SUCCESS", response: "Bitti.\n" + block([...taskIds, "uydurma-kimlik"]) } }));
+} else if (mode !== "noblock") console.log("Bitti.\n" + block([...taskIds, "uydurma-kimlik"]));
 else console.log("Bitti ama blok yok.");

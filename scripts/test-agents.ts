@@ -18,15 +18,20 @@ if (!process.env.STUDIO_DB_PATH) process.env.STUDIO_DB_PATH = path.join(tmp, "t.
 
 import { splitArgs, resolveCommand, buildChildEnv } from "../src/lib/agents/exec";
 import { ADAPTERS, getAdapter } from "../src/lib/agents";
-import { validateAgentConfig } from "../src/lib/agents/settings";
+import { getAgentConfig, getAgentConfigWithNotices, saveAgentConfig, validateAgentConfig } from "../src/lib/agents/settings";
+import { stdinPayload } from "../src/lib/agents";
 import { validateAllowedCommands } from "../src/lib/agents/claude-code";
 import { completeUtf8Length } from "../src/lib/runs/log";
 import { wrapWithMemoryLimit, recoverInterruptedRuns } from "../src/lib/runs/runner";
 import { validateWorkspacePath } from "../src/lib/runs/workspace";
 import { buildTaskText, parseResultBlock } from "../src/lib/runs/task";
 import { changedFiles, dirtyPaths, fileDiff, headCommit, isAncestorOfHead, resetToCommit, safeRepoRelative } from "../src/lib/runs/git";
+import { eq } from "drizzle-orm";
 import { getDb, schema } from "../src/lib/db";
 import { createProject } from "../src/lib/projects";
+import { GUEST_USER_ID } from "../src/lib/auth-user";
+import { getWorkspace } from "../src/lib/runs/actions";
+import { runDto } from "../src/lib/runs/store";
 import { emptyStructure, type Structure } from "../src/lib/types";
 import { ApiError } from "../src/lib/api-utils";
 import { mkTmp } from "./tmp";
@@ -77,7 +82,7 @@ async function main() {
   console.log("PASS K-02: ortam yalnız izinli liste (PATH, HOME, LC_*...); AUTH_SECRET, LLM_API_KEY, GOOGLE_CLIENT_SECRET yok");
 
   // --- bağdaştırıcılar ---
-  assert.deepEqual(ADAPTERS.map((a) => a.id), ["claude-code", "codex", "gemini", "aider", "custom"]);
+  assert.deepEqual(ADAPTERS.map((a) => a.id), ["claude-code", "codex", "antigravity", "aider", "custom"]);
   const ctx = { cwd: "/r", taskFile: "/t/görev ; $(x).md", command: "/bin/ajan", permission: "varsayilan" as const };
   const claude = getAdapter("claude-code")!.buildInvocation(ctx);
   assert.deepEqual(claude.args, ["-p", "--permission-mode", "acceptEdits", "--permission-prompts", "none", "--output-format", "stream-json", "--verbose", "--no-session-persistence"]);
@@ -86,8 +91,37 @@ async function main() {
   assert.ok(getAdapter("claude-code")!.buildInvocation({ ...ctx, permission: "tum-izinler" }).args.includes("--dangerously-skip-permissions"));
   assert.deepEqual(getAdapter("codex")!.buildInvocation(ctx).args, ["exec", "--sandbox", "workspace-write", "-"]);
   assert.deepEqual(getAdapter("codex")!.buildInvocation({ ...ctx, permission: "tum-izinler" }).args, ["exec", "--sandbox", "danger-full-access", "-"]);
-  assert.deepEqual(getAdapter("gemini")!.buildInvocation(ctx).args.slice(0, 2), ["--approval-mode", "auto_edit"]);
-  assert.equal(getAdapter("gemini")!.buildInvocation({ ...ctx, permission: "tum-izinler" }).args[1], "yolo");
+  assert.equal(getAdapter("gemini"), undefined, "Gemini CLI ustası kaldırıldı");
+  // Antigravity CLI: görev stdin'den, akış kipinde tek JSON satırı olarak; izin kipleri
+  const agy = getAdapter("antigravity")!;
+  assert.equal(agy.defaultCommand, "agy");
+  const agyInv = agy.buildInvocation(ctx);
+  assert.deepEqual(agyInv.args, ["--input-format", "stream-json", "--output-format", "stream-json", "--mode", "accept-edits"]);
+  assert.equal(agyInv.stdin, "task-json");
+  assert.ok(!agyInv.args.includes("-p") && !agyInv.args.includes("--dangerously-skip-permissions"), "-p yok (akış kipinde yok sayılır), tehlikeli bayrak varsayılan değil");
+  assert.ok(!agyInv.args.some((x) => x.includes(ctx.taskFile)), "görev dosyası yolu bile argümana girmez (--add-dir ile klasör açılmaz)");
+  assert.deepEqual(agy.buildInvocation({ ...ctx, permission: "tum-izinler" }).args, ["--input-format", "stream-json", "--output-format", "stream-json", "--dangerously-skip-permissions"]);
+  assert.ok(agy.permissionOptions.find((o) => o.id === "tum-izinler")!.warning, "tehlikeli seçenekte uyarı");
+  assert.ok(!agy.permissionOptions.find((o) => o.id === "varsayilan")!.warning);
+  assert.equal(agy.sandbox, "yok");
+  assert.deepEqual(agy.envPassThrough, ["GEMINI_API_KEY"]);
+  assert.equal(agy.verification.realRunTested, false);
+  assert.match(agy.installHint, /curl -fsSL https:\/\/antigravity\.google\/cli\/install\.sh \| bash/);
+  // stdin yükü: "task" ham metin, "task-json" tek satırlık kullanıcı olayı (satır sonu, tırnak ve Türkçe karakterler kaçışlı)
+  const taskText = 'Görev "ş"\nikinci satır';
+  assert.equal(stdinPayload("task", taskText), taskText);
+  const wrapped = stdinPayload("task-json", taskText);
+  assert.ok(wrapped.endsWith("\n") && wrapped.indexOf("\n") === wrapped.length - 1, "tek satır");
+  assert.deepEqual(JSON.parse(wrapped), { event: "user", message: { content: taskText } });
+  // akış çıktısı ayrıştırma
+  const pl = agy.parseLine!;
+  assert.deepEqual(pl('{"event":"init","conversation_id":"x","init":{}}'), { kind: "info", text: "Oturum başladı" });
+  assert.deepEqual(pl('{"event":"step_update","step_update":{"state":"ACTIVE","step_type":"agent_response","text_delta":"mer"}}'), { kind: "info", text: "" });
+  assert.deepEqual(pl('{"event":"step_update","step_update":{"state":"DONE","step_type":"run_command"}}'), { kind: "tool", text: "[run_command]" });
+  assert.deepEqual(pl('{"event":"result","result":{"status":"SUCCESS","response":"bitti\\n<<<BLOK"}}'), { kind: "result", text: "bitti\n<<<BLOK" });
+  assert.deepEqual(pl('{"event":"result","result":{"status":"ERROR","error":"yetki yok"}}'), { kind: "error", text: "yetki yok" });
+  assert.equal(pl("authentication required"), null, "JSON olmayan satır (stderr) düz metin kalır");
+  assert.equal(pl("{bozuk"), null);
   const aiderInv = getAdapter("aider")!.buildInvocation(ctx);
   assert.deepEqual(aiderInv.args.slice(0, 3), ["--message-file", ctx.taskFile, "--yes-always"]);
   assert.equal(aiderInv.stdin, undefined);
@@ -108,6 +142,11 @@ async function main() {
   assert.equal((await getAdapter("aider")!.detect("/yok/aider")).installed, false);
   const dnf = await getAdapter("codex")!.detect(undefined);
   if (!dnf.installed) assert.match(dnf.hint ?? "", /codex/);
+  const agyDet = await agy.detect("/yok/agy");
+  assert.equal(agyDet.installed, false);
+  assert.match(agyDet.hint ?? "", /\/yok\/agy/);
+  const agyDet2 = await agy.detect(undefined);
+  if (!agyDet2.installed) assert.match(agyDet2.hint ?? "", /'agy' PATH içinde bulunamadı.*antigravity\.google\/cli\/install\.sh/);
   console.log("PASS K-02a: bağdaştırıcı komut satırları, tehlikeli seçenek ayrı, görev argümana gömülmez, detect");
 
   // --- C: izinli komutlar (yalnız Claude Code) ---
@@ -121,7 +160,7 @@ async function main() {
   assert.ok(!allowed.args.includes("--dangerously-skip-permissions"));
   assert.ok(!cc.buildInvocation(ctx).args.includes("--allowedTools"), "varsayılan kipte --allowedTools yok");
   assert.ok(cc.permissionOptions.some((o) => o.id === "komut-izinli" && o.note && !o.warning));
-  for (const id of ["codex", "gemini", "aider", "custom"]) assert.ok(!getAdapter(id)!.permissionOptions.some((o) => o.id === "komut-izinli"), `${id} komut-izinli sunmaz`);
+  for (const id of ["codex", "antigravity", "aider", "custom"]) assert.ok(!getAdapter(id)!.permissionOptions.some((o) => o.id === "komut-izinli"), `${id} komut-izinli sunmaz`);
   // kabuk karakterli önek tek bir dizi öğesi olarak kalır (kabuk yok)
   const weird = cc.buildInvocation({ ...ctx, permission: "komut-izinli", allowedCommands: ["make; rm -rf x $(y)"] }).args;
   assert.ok(weird.includes("Bash(make; rm -rf x $(y) *)"));
@@ -144,8 +183,8 @@ async function main() {
     env: { STUDIO_MODEL_BASE_URL: prof.baseUrl, STUDIO_MODEL_NAME: "yerel-model", STUDIO_MODEL_API_KEY: "SIR-PROFIL" },
     args: [],
   });
-  for (const id of ["claude-code", "codex", "gemini"]) assert.equal(getAdapter(id)!.supportsCustomModel, false);
-  console.log("PASS K-02b: applyModelProfile (Aider: OPENAI_API_BASE/KEY + --model openai/<ad>; Özel: STUDIO_MODEL_*); Claude/Codex/Gemini kapalı");
+  for (const id of ["claude-code", "codex", "antigravity"]) assert.equal(getAdapter(id)!.supportsCustomModel, false);
+  console.log("PASS K-02b: applyModelProfile (Aider: OPENAI_API_BASE/KEY + --model openai/<ad>; Özel: STUDIO_MODEL_*); Claude/Codex/Antigravity kapalı");
 
   // --- bellek sarmalayıcı ---
   assert.deepEqual(wrapWithMemoryLimit("/usr/bin/systemd-run", { command: "/bin/ajan", args: ["-p", "a b"] }, "8G"), {
@@ -157,6 +196,7 @@ async function main() {
   // --- ayar doğrulaması ---
   assert.equal(validateAgentConfig({}).defaultAgentId, "claude-code");
   assert.throws(() => validateAgentConfig({ defaultAgentId: "yok" }), /Bilinmeyen/);
+  assert.throws(() => validateAgentConfig({ defaultAgentId: "gemini" }), /Bilinmeyen/, "yeni kayıtta eski kimlik reddedilir");
   assert.throws(() => validateAgentConfig({ customCommand: "a b" }), /yalnız komutun/);
   assert.throws(() => validateAgentConfig({ customCommand: "./x" }), /mutlak/);
   assert.throws(() => validateAgentConfig({ customArgs: `"a` }), /tırnak/);
@@ -314,6 +354,29 @@ async function main() {
   assert.deepEqual(ext.manual, [{ nodeId: "b", text: "ekranı gözle" }]);
   assert.deepEqual(parseResultBlock(blk('{"done":["a"],"tests":"x","manual":5}'), ids).tests, {}, "bozuk tests/manual hata vermez");
   console.log("PASS K-05: ilk çalıştırma tüm yapı, fark yalnız değişenler, sabit sonuç talimatı; ayrıştırıcı son blok / bilinmeyen kimlik / bozuk");
+
+  // --- eski "gemini" usta kimliği: çökmez, varsayılana düşer, not çıkar; geçmiş kayıtlar okunur ---
+  const lp = createProject("Eski usta", "");
+  const db0 = getDb();
+  db0.insert(schema.agentSettings).values({ userId: GUEST_USER_ID, configJson: JSON.stringify({ defaultAgentId: "gemini", commandPaths: { gemini: "/yok/gemini", codex: "/yok/codex" } }), updatedAt: 1 }).run();
+  const legacy = getAgentConfigWithNotices(GUEST_USER_ID);
+  assert.equal(legacy.config.defaultAgentId, "claude-code");
+  assert.deepEqual(legacy.config.commandPaths, { codex: "/yok/codex" }, "bilinmeyen kimliğin komut yolu atılır, öteki kalır");
+  assert.equal(legacy.notices.length, 1);
+  assert.match(legacy.notices[0], /"gemini" ustası artık desteklenmiyor.*Claude Code.*Antigravity CLI/);
+  assert.equal(getAgentConfig(GUEST_USER_ID).defaultAgentId, "claude-code");
+  // temizlenmiş ayar yeniden kaydedilebilir (eskiden commandPaths.gemini yüzünden 400 olurdu)
+  assert.equal(saveAgentConfig(GUEST_USER_ID, legacy.config).defaultAgentId, "claude-code");
+  assert.deepEqual(getAgentConfigWithNotices(GUEST_USER_ID).notices, [], "kayıttan sonra not kalmaz");
+  db0.insert(schema.projectWorkspaces).values({ projectId: lp.id, path: "/x", agentId: "gemini", createdAt: 1, updatedAt: 1 }).run();
+  const lw = getWorkspace(lp.id, GUEST_USER_ID)!;
+  assert.equal(lw.agentId, null, "projedeki eski usta genel ayara düşer");
+  assert.match(lw.agentNotice ?? "", /"gemini" ustası artık desteklenmiyor/);
+  db0.insert(schema.agentRuns).values({ id: "eski-gemini", projectId: lp.id, agentId: "gemini", status: "done", startedAt: 3, startCommit: "a".repeat(40), logPath: "/x", cwd: "/y" }).run();
+  const oldRun = runDto(db0.select().from(schema.agentRuns).where(eq(schema.agentRuns.id, "eski-gemini")).get()!);
+  assert.equal(oldRun.agentId, "gemini", "geçmiş çalıştırma kaydı okunur kalır");
+  db0.delete(schema.agentRuns).where(eq(schema.agentRuns.id, "eski-gemini")).run();
+  console.log("PASS: eski 'gemini' usta kimliği (genel ayar, komut yolu, proje çalışma alanı, geçmiş kayıt) çökmez, varsayılana düşer, not çıkar");
 
   // --- K-04 açılış kurtarması ---
   const p = createProject("Kurtarma", "");

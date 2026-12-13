@@ -57,14 +57,39 @@ export function validateAgentConfig(input: unknown): AgentConfig {
   return cfg;
 }
 
-export function getAgentConfig(userId: string): AgentConfig {
-  const row = getDb().select().from(schema.agentSettings).where(eq(schema.agentSettings.userId, userId)).get();
-  if (!row) return agentConfigSchema.parse({});
-  try {
-    return agentConfigSchema.parse(JSON.parse(row.configJson));
-  } catch {
-    return agentConfigSchema.parse({});
+/** Kayıtlı ama artık var olmayan usta kimliği (ör. kaldırılan "gemini") için kullanıcıya gösterilen not. */
+export function unknownAgentNotice(id: string, scope: "genel" | "proje"): string {
+  const hint = id === "gemini" ? " Gemini CLI'nin yerine Antigravity CLI eklendi; isterseniz onu seçin." : "";
+  return `${scope === "genel" ? "Genel ayarda" : "Bu projede"} kayıtlı "${id}" ustası artık desteklenmiyor; ${scope === "genel" ? "bunun yerine" : "genel ayardaki usta,"} ${getAdapter(DEFAULT_AGENT_ID)!.label} kullanılıyor.${hint}`;
+}
+
+/**
+ * Kayıttaki bilinmeyen usta kimliklerini ayıklar: varsayılan usta bilinmiyorsa claude-code'a döner (not üretir),
+ * bilinmeyen kimlikli komut yolları atılır. Böylece eski kayıt ayarların kaydedilmesini engellemez ve uygulamayı çökertmez.
+ */
+export function sanitizeAgentConfig(cfg: AgentConfig): { config: AgentConfig; notices: string[] } {
+  const notices: string[] = [];
+  const config = { ...cfg, commandPaths: Object.fromEntries(Object.entries(cfg.commandPaths).filter(([id]) => getAdapter(id))) };
+  if (!getAdapter(config.defaultAgentId)) {
+    notices.push(unknownAgentNotice(config.defaultAgentId, "genel"));
+    config.defaultAgentId = DEFAULT_AGENT_ID;
   }
+  return { config, notices };
+}
+
+export function getAgentConfigWithNotices(userId: string): { config: AgentConfig; notices: string[] } {
+  const row = getDb().select().from(schema.agentSettings).where(eq(schema.agentSettings.userId, userId)).get();
+  let cfg: AgentConfig;
+  try {
+    cfg = row ? agentConfigSchema.parse(JSON.parse(row.configJson)) : agentConfigSchema.parse({});
+  } catch {
+    cfg = agentConfigSchema.parse({});
+  }
+  return sanitizeAgentConfig(cfg);
+}
+
+export function getAgentConfig(userId: string): AgentConfig {
+  return getAgentConfigWithNotices(userId).config;
 }
 
 export function saveAgentConfig(userId: string, input: unknown): AgentConfig {

@@ -1,7 +1,7 @@
 import { ok, handlerError } from "@/lib/api-utils";
 import { getCurrentUserId } from "@/lib/auth-user";
 import { ADAPTERS } from "@/lib/agents";
-import { commandOverrideFor, getAgentConfig } from "@/lib/agents/settings";
+import { commandOverrideFor, getAgentConfigWithNotices } from "@/lib/agents/settings";
 
 export const runtime = "nodejs";
 export const dynamic = "force-dynamic";
@@ -10,7 +10,7 @@ export const dynamic = "force-dynamic";
 export async function GET() {
   try {
     const userId = await getCurrentUserId();
-    const config = getAgentConfig(userId);
+    const { config, notices } = getAgentConfigWithNotices(userId);
     const agents = await Promise.all(
       ADAPTERS.map(async (a) => ({
         id: a.id,
@@ -27,7 +27,7 @@ export async function GET() {
         detect: await a.detect(commandOverrideFor(config, a.id)),
       }))
     );
-    return ok({ agents, config });
+    return ok({ agents, config, notices });
   } catch (err) {
     return handlerError(err);
   }

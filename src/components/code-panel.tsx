@@ -94,6 +94,7 @@ export default function CodePanel({ projectId, nodes, visible, onCodingNodes, on
           ))}
         </Select>
       </label>
+      {ws.agentNotice && <p role="status" className="rounded-md border border-modified/40 bg-modified/10 p-2 text-[11px] leading-relaxed text-modified">{ws.agentNotice}</p>}
       {agent?.supportsCustomModel && (
         <label className="block space-y-1">
           <span className="text-[11px] font-medium text-muted">Model bağlantısı (ücretsiz / yerel yol)</span>

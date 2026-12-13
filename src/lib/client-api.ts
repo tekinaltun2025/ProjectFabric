@@ -68,7 +68,7 @@ export interface RunsInfoDto {
 
 export const clientApi = {
   // --- Faz 4: kod ajanı, model bağlantıları, çalışma klasörü, çalıştırmalar ---
-  agents: () => api<{ agents: AgentInfoDto[]; config: AgentConfig }>("/api/agents"),
+  agents: () => api<{ agents: AgentInfoDto[]; config: AgentConfig; notices: string[] }>("/api/agents"),
   saveAgentConfig: (c: AgentConfig) => api<{ config: AgentConfig }>("/api/agents/settings", { method: "PUT", body: JSON.stringify(c) }),
   listProfiles: () => api<{ profiles: ProfileDto[] }>("/api/agents/profiles"),
   createProfile: (b: ProfileBody) => post<{ profile: ProfileDto }>("/api/agents/profiles", b),

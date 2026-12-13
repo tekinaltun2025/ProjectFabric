@@ -305,7 +305,7 @@ export function useCodePanel({ projectId, nodes, visible, onCodingNodes, onAccep
   const agentId = ws ? ws.agentId ?? agents?.config.defaultAgentId ?? null : null;
   const agent = agents?.list.find((a) => a.id === agentId) ?? null;
   const profile = ws?.modelProfileId ? profiles.find((p) => p.id === ws.modelProfileId) ?? null : null;
-  const agentLabel = (id: string) => agents?.list.find((a) => a.id === id)?.label ?? id;
+  const agentLabel = (id: string) => agents?.list.find((a) => a.id === id)?.label ?? `${id} (artık desteklenmiyor)`;
   const nodeTitle = (id: string) => nodes.find((n) => n.id === id)?.title ?? id;
 
   const savePath = async () => {
