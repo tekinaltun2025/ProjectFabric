@@ -1,12 +1,13 @@
 "use client";
 
 import { CheckCircle2, CircleDashed, ScanSearch, ShieldAlert, Swords } from "lucide-react";
-import type { ReactNode } from "react";
+import { useState, type ReactNode } from "react";
 import type { AnalysisDto } from "@/lib/dto";
 import { formatDate } from "@/lib/client-api";
+import { addLine, addState, batchAddText, type AddKind, type AddSource } from "@/lib/analysis-added";
 import type { StudioApi } from "../use-studio";
 import ScoreTrend from "../score-trend";
-import { BusyLine, Button, Empty, Fold, Notice, Page, PageHeader } from "./ui";
+import { Badge, BusyLine, Button, Checkbox, Empty, FooterBar, Fold, Notice, Page, PageHeader } from "./ui";
 
 const sv = (n: number) => `Sürüm ${n}`;
 
@@ -21,9 +22,25 @@ export default function AnalysisPage({ s, onAdd, canAdd }: { s: StudioApi; onAdd
   for (const a of analyses) if (!byVersion.has(a.versionNumber)) byVersion.set(a.versionNumber, a.readinessScore);
   const trend = [...byVersion].map(([version, score]) => ({ version, score })).sort((a, b) => a.version - b.version);
   const blockedByDraft = !canAdd && (!!detail?.draft || detail?.clarify?.status === "active");
+  const src: AddSource = { versions: detail?.versions ?? [], draft: detail?.draft ?? null, clarify: detail?.clarify ?? null };
+  const [selected, setSelected] = useState<string[]>([]);
+  const toggle = (key: string) => setSelected((prev) => (prev.includes(key) ? prev.filter((x) => x !== key) : [...prev, key]));
+  // Seçili ama artık eklenemeyecek (eklendi / bekliyor / rapor değişti) maddeler düşer.
+  const picks = latest && canAdd ? pickable(latest, selected, src) : [];
+
+  const footer =
+    picks.length > 0 ? (
+      <FooterBar>
+        <span role="status" className="text-base font-semibold">{picks.length} madde seçildi</span>
+        <span className="flex items-center gap-2">
+          <Button variant="text" onClick={() => setSelected([])}>Seçimi temizle</Button>
+          <Button variant="primary" onClick={() => onAdd(batchAddText(picks))} title="Seçilen maddeleri tek bir ekleme olarak ekleme kutusuna taşır ve soruları başlatır.">Seçilenleri projeye ekle</Button>
+        </span>
+      </FooterBar>
+    ) : undefined;
 
   return (
-    <Page>
+    <Page footer={footer}>
       <PageHeader
         title="Analiz"
         actions={
@@ -41,7 +58,7 @@ export default function AnalysisPage({ s, onAdd, canAdd }: { s: StudioApi; onAdd
         !analyzing && <Empty icon={<ScanSearch aria-hidden className="h-10 w-10" />} title="Henüz analiz yok" hint="Analiz et'e bas. Model planına eleştirel bakıp 100 üzerinden bir olgunluk skoru çıkarır." />
       ) : (
         <div className="space-y-8">
-          <Report a={latest} latestVersionNumber={latestVersion?.versionNumber ?? latest.versionNumber} trend={trend} canAdd={canAdd} onAdd={onAdd} blockedByDraft={blockedByDraft} />
+          <Report a={latest} latestVersionNumber={latestVersion?.versionNumber ?? latest.versionNumber} trend={trend} canAdd={canAdd} onAdd={onAdd} blockedByDraft={blockedByDraft} sel={{ src, selected, toggle }} />
           {older.length > 0 && (
             <section aria-label="Eski raporlar" className="border-t border-edge pt-4">
               <Fold title="Eski raporlar" count={older.length}>
@@ -63,7 +80,7 @@ export default function AnalysisPage({ s, onAdd, canAdd }: { s: StudioApi; onAdd
   );
 }
 
-function Report({ a, latestVersionNumber, trend, canAdd, onAdd, blockedByDraft }: { a: AnalysisDto; latestVersionNumber: number; trend: { version: number; score: number }[]; canAdd: boolean; onAdd: (text: string) => void; blockedByDraft: boolean }) {
+function Report({ a, latestVersionNumber, trend, canAdd, onAdd, blockedByDraft, sel }: { a: AnalysisDto; latestVersionNumber: number; trend: { version: number; score: number }[]; canAdd: boolean; onAdd: (text: string) => void; blockedByDraft: boolean; sel: Sel }) {
   const stale = a.versionNumber !== latestVersionNumber;
   return (
     <div className="space-y-8">
@@ -91,7 +108,7 @@ function Report({ a, latestVersionNumber, trend, canAdd, onAdd, blockedByDraft }
         )}
       </section>
       {blockedByDraft && <Notice>Bekleyen bir taslak ya da soru var. Onu bitirince eksikleri ve çelişkileri projeye ekleyebilirsin.</Notice>}
-      <Lists a={a} onAdd={canAdd ? onAdd : undefined} />
+      <Lists a={a} sel={sel} canAdd={canAdd} onAdd={onAdd} />
     </div>
   );
 }
@@ -110,20 +127,43 @@ function ScoreRow({ label, value }: { label: string; value: number }) {
   );
 }
 
-/** Dört başlık: Güçlü yönler, Eksikler, Çelişkiler, Riskler. Boş olanlar çizilmez. */
-function Lists({ a, onAdd }: { a: AnalysisDto; onAdd?: (text: string) => void }) {
+/** Seçim durumu: eklenme durumunu türeten kaynaklar, seçili anahtarlar ("gaps:2") ve değiştirici. */
+interface Sel {
+  src: AddSource;
+  selected: string[];
+  toggle: (key: string) => void;
+}
+
+const KINDS: { kind: AddKind; field: "gaps" | "contradictions" }[] = [
+  { kind: "gaps", field: "gaps" },
+  { kind: "contradictions", field: "contradictions" },
+];
+
+/** Seçili anahtarlardan hâlâ eklenebilir olanlar (sırayla: eksikler, sonra çelişkiler). */
+function pickable(a: AnalysisDto, selected: string[], src: AddSource) {
+  const out: { kind: AddKind; item: string }[] = [];
+  for (const { kind, field } of KINDS)
+    a.report[field].forEach((item, i) => {
+      if (selected.includes(`${kind}:${i}`) && addState(kind, item, src) === null) out.push({ kind, item });
+    });
+  return out;
+}
+
+/** Dört başlık: Güçlü yönler, Eksikler, Çelişkiler, Riskler. Boş olanlar çizilmez. `sel` yoksa (eski raporlar) yalnız okunur. */
+function Lists({ a, sel, canAdd = false, onAdd }: { a: AnalysisDto; sel?: Sel; canAdd?: boolean; onAdd?: (text: string) => void }) {
   const r = a.report;
+  const add = (kind: AddKind) => (sel && onAdd ? { kind, sel, canAdd, onAdd } : undefined);
   return (
     <>
       <Block title="Güçlü yönler" icon={<CheckCircle2 aria-hidden className="h-5 w-5 text-added" />} items={r.strengths} />
-      <Block title="Eksikler" icon={<CircleDashed aria-hidden className="h-5 w-5 text-modified" />} items={r.gaps} onAdd={onAdd ? (t) => onAdd(`Analiz raporundaki eksik: ${t}`) : undefined} />
-      <Block title="Çelişkiler" icon={<Swords aria-hidden className="h-5 w-5 text-removed" />} items={r.contradictions} onAdd={onAdd ? (t) => onAdd(`Analiz raporundaki çelişki: ${t}`) : undefined} />
+      <Block title="Eksikler" icon={<CircleDashed aria-hidden className="h-5 w-5 text-modified" />} items={r.gaps} add={add("gaps")} />
+      <Block title="Çelişkiler" icon={<Swords aria-hidden className="h-5 w-5 text-removed" />} items={r.contradictions} add={add("contradictions")} />
       <Block title="Riskler" icon={<ShieldAlert aria-hidden className="h-5 w-5 text-removed" />} items={r.risks} />
     </>
   );
 }
 
-function Block({ title, icon, items, onAdd }: { title: string; icon: ReactNode; items: string[]; onAdd?: (text: string) => void }) {
+function Block({ title, icon, items, add }: { title: string; icon: ReactNode; items: string[]; add?: { kind: AddKind; sel: Sel; canAdd: boolean; onAdd: (text: string) => void } }) {
   if (items.length === 0) return null;
   return (
     <section aria-label={title}>
@@ -133,18 +173,32 @@ function Block({ title, icon, items, onAdd }: { title: string; icon: ReactNode; 
         <span className="text-base font-normal text-muted">({items.length})</span>
       </h2>
       <ul className="divide-y divide-edge border-y border-edge">
-        {items.map((it, i) => (
-          <li key={i} className="py-3">
-            <p className="max-w-[72ch] text-base">{it}</p>
-            {onAdd && (
-              <Button variant="text" className="-ml-3 mt-1" onClick={() => onAdd(it)} title="Maddeyi ekleme kutusuna taşır ve soruları başlatır.">
-                Projeye ekle
-              </Button>
-            )}
-          </li>
-        ))}
+        {items.map((it, i) => {
+          const key = add ? `${add.kind}:${i}` : "";
+          const state = add ? addState(add.kind, it, add.sel.src) : null;
+          const selectable = !!add && add.canAdd && state === null;
+          const id = `analiz-${key.replace(":", "-")}`;
+          return (
+            <li key={i} className={add ? "grid grid-cols-[44px_1fr] items-start py-3" : "py-3"}>
+              {add && (
+                <label htmlFor={id} className={`flex h-11 w-11 items-start justify-center pt-0.5 ${selectable ? "cursor-pointer" : "cursor-not-allowed"}`}>
+                  <Checkbox id={id} checked={add.sel.selected.includes(key) && selectable} disabled={!selectable} onChange={() => add.sel.toggle(key)} aria-label={`Seç: ${it}`} className={selectable ? "" : "cursor-not-allowed"} />
+                </label>
+              )}
+              <div className="min-w-0">
+                <p className={`max-w-[72ch] text-base ${state ? "text-muted" : ""}`}>{it}</p>
+                {add && state === "added" && <Badge tone="added" className="mt-1">Projeye eklendi</Badge>}
+                {add && state === "pending" && <Badge tone="modified" className="mt-1">Ekleniyor</Badge>}
+                {add && state === null && add.canAdd && (
+                  <Button variant="text" className="-ml-3 mt-1" onClick={() => add.onAdd(addLine(add.kind, it))} title="Maddeyi ekleme kutusuna taşır ve soruları başlatır.">
+                    Projeye ekle
+                  </Button>
+                )}
+              </div>
+            </li>
+          );
+        })}
       </ul>
     </section>
   );
 }
-

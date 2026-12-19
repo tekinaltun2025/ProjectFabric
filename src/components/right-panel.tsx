@@ -12,6 +12,7 @@ import { splitPromptFiles } from "@/lib/prompt-files";
 import { statusOf, diffCounts } from "@/lib/diff";
 import { NODE_TYPE_META, PRIORITY_LABEL, STATUS_LABEL, CATEGORY_LABEL, FORMAT_LABEL } from "@/lib/node-meta";
 import { formatDate } from "@/lib/client-api";
+import { addLine, addState, type AddState } from "@/lib/analysis-added";
 import type { BusyState, RightTab } from "./studio";
 import { Badge, BusyText, Button, EmptyState, Input, ScoreBar, Select, Spinner, Textarea } from "./ui";
 import ScoreTrend from "./score-trend";
@@ -689,6 +690,7 @@ export function AnalysisTab({ detail, currentVersion, canAdd, onAdd }: { detail:
   const byVersion = new Map<number, number>();
   for (const a of detail.analyses) if (!byVersion.has(a.versionNumber)) byVersion.set(a.versionNumber, a.readinessScore);
   const trend = [...byVersion].map(([version, score]) => ({ version, score })).sort((a, b) => a.version - b.version);
+  const addSrc = { versions: detail.versions, draft: detail.draft, clarify: detail.clarify };
   return (
     <div className="space-y-4">
       {trend.length >= 2 && (
@@ -720,8 +722,8 @@ export function AnalysisTab({ detail, currentVersion, canAdd, onAdd }: { detail:
             <ScoreBar label="Uygulanabilirlik" value={a.report.scores.feasibility} />
           </div>
           <ReportList title="Güçlü Yönler" items={a.report.strengths} tone="added" />
-          <ReportList title="Eksik / Tanımsız Noktalar" items={a.report.gaps} tone="modified" onAdd={canAdd ? (t) => onAdd(`Analiz raporundaki eksik: ${t}`) : undefined} />
-          <ReportList title="Mantıksal Çelişkiler" items={a.report.contradictions} tone="removed" onAdd={canAdd ? (t) => onAdd(`Analiz raporundaki çelişki: ${t}`) : undefined} />
+          <ReportList title="Eksik / Tanımsız Noktalar" items={a.report.gaps} tone="modified" onAdd={canAdd ? (t) => onAdd(addLine("gaps", t)) : undefined} stateOf={(t) => addState("gaps", t, addSrc)} />
+          <ReportList title="Mantıksal Çelişkiler" items={a.report.contradictions} tone="removed" onAdd={canAdd ? (t) => onAdd(addLine("contradictions", t)) : undefined} stateOf={(t) => addState("contradictions", t, addSrc)} />
           <ReportList title="Teknik Riskler ve Darboğazlar" items={a.report.risks} tone="removed" />
         </div>
       ))}
@@ -729,7 +731,7 @@ export function AnalysisTab({ detail, currentVersion, canAdd, onAdd }: { detail:
   );
 }
 
-function ReportList({ title, items, tone, onAdd }: { title: string; items: string[]; tone: "added" | "modified" | "removed"; onAdd?: (text: string) => void }) {
+function ReportList({ title, items, tone, onAdd, stateOf }: { title: string; items: string[]; tone: "added" | "modified" | "removed"; onAdd?: (text: string) => void; stateOf?: (text: string) => AddState }) {
   if (items.length === 0) return null;
   return (
     <div>
@@ -738,7 +740,9 @@ function ReportList({ title, items, tone, onAdd }: { title: string; items: strin
         {items.map((it, i) => (
           <li key={i} className="rounded bg-panel2/60 px-2 py-1.5 text-[11px] leading-snug text-fg/90">
             {it}
-            {onAdd && (
+            {stateOf?.(it) === "added" && <p className="mt-1 text-[10px] font-semibold text-added">Projeye eklendi</p>}
+            {stateOf?.(it) === "pending" && <p className="mt-1 text-[10px] font-semibold text-modified">Ekleniyor</p>}
+            {onAdd && !stateOf?.(it) && (
               <div className="mt-1">
                 <Button size="sm" variant="success" onClick={() => onAdd(it)} title="Maddeyi ekleme kutusuna taşır ve netleştirmeyi başlatır">
                   <Plus className="h-3 w-3" /> Projeye ekle
