@@ -67,7 +67,7 @@ export default function CodePanel({ projectId, nodes, visible, onCodingNodes, on
     starting, startError, files, openFile, diff, checked, setChecked, manual, confirmRevert, setConfirmRevert, confirmForce, setConfirmForce,
     acting, actError, notice, isOpen, toggle, outRef, stickRef, testOutRef, testStickRef, agentLog, testLog, agentOpen, testOpen,
     pending, running, standaloneTest, phase, shownRun, hasTests, lastTest, agent, profile, agentLabel, nodeTitle,
-    savePath, saveChoice, start, stop, runTests, accept, revert, toggleManual, showDiff,
+    savePath, autoPath, saveChoice, start, stop, runTests, accept, revert, toggleManual, showDiff,
   } = useCodePanel({ projectId, nodes, visible, onCodingNodes, onAccepted, onTestsChanged });
   // Geçen süre sayacı hook içinde saniyede bir yeniden çizdirir (Date.now() okunur).
 
@@ -121,7 +121,8 @@ export default function CodePanel({ projectId, nodes, visible, onCodingNodes, on
           <Input value={pathInput} onChange={(e) => setPathInput(e.target.value)} placeholder="/home/kullanici/projeler/uygulamam" onKeyDown={(e) => { if (e.key === "Enter" && pathInput.trim()) void savePath(); }} />
           <TestFields command={cmdInput} resultFile={resultInput} onCommand={setCmdInput} onResultFile={setResultInput} />
           {pathError && <p className="rounded-md border border-removed/40 bg-removed/10 p-2 text-xs text-removed">{pathError}</p>}
-          <Button variant="primary" className="w-full" onClick={savePath} busy={pathBusy} disabled={!pathInput.trim()}>Kaydet</Button>
+          <Button variant="primary" className="w-full" onClick={() => void savePath()} busy={pathBusy} disabled={!pathInput.trim()}>Kaydet</Button>
+          <Button variant="subtle" className="w-full" onClick={() => void autoPath()} disabled={pathBusy} title="Documents altında proje adıyla yeni bir klasör açar, git deposu yapar ve seçer.">Otomatik oluştur</Button>
         </div>
         {loadError && <p className="text-xs text-removed">{loadError}</p>}
       </div>

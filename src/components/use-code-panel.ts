@@ -308,13 +308,32 @@ export function useCodePanel({ projectId, nodes, visible, onCodingNodes, onAccep
   const agentLabel = (id: string) => agents?.list.find((a) => a.id === id)?.label ?? `${id} (artık desteklenmiyor)`;
   const nodeTitle = (id: string) => nodes.find((n) => n.id === id)?.title ?? id;
 
-  const savePath = async () => {
+  const savePath = async (override?: string) => {
+    const chosen = override ?? pathInput;
     setPathBusy(true);
     setPathError(null);
     try {
       // İlk kayıtta test ayarları da gider; kayıtlı klasörü değiştirirken yalnız yol gider (test ayarı silinmez).
-      const { workspace } = await clientApi.saveWorkspace(projectId, ws ? { path: pathInput } : { path: pathInput, testCommand: cmdInput, testResultFile: resultInput });
+      const { workspace } = await clientApi.saveWorkspace(projectId, ws ? { path: chosen } : { path: chosen, testCommand: cmdInput, testResultFile: resultInput });
       setWs(workspace);
+      void reload();
+      return true;
+    } catch (e) {
+      setPathError(e instanceof Error ? e.message : String(e));
+      return false;
+    } finally {
+      setPathBusy(false);
+    }
+  };
+
+  /** Klasörü otomatik açıp git deposu yapar ve kaydeder; `path` verilirse o klasörü git deposu yapıp kaydeder. */
+  const autoPath = async (path?: string) => {
+    setPathBusy(true);
+    setPathError(null);
+    try {
+      const { workspace } = await clientApi.autoWorkspace(projectId, path);
+      setWs(workspace);
+      setPathInput(workspace.path);
       void reload();
       return true;
     } catch (e) {
@@ -486,7 +505,7 @@ export function useCodePanel({ projectId, nodes, visible, onCodingNodes, onAccep
     starting, startError, files, openFile, diff, checked, setChecked, manual, confirmRevert, setConfirmRevert, confirmForce, setConfirmForce,
     acting, actError, notice, isOpen, toggle, outRef, stickRef, testOutRef, testStickRef, agentLog, testLog, agentOpen, testOpen,
     latest, pending, running, standaloneTest, phase, shownRun, hasTests, lastTest, agentId, agent, profile, agentLabel, nodeTitle,
-    savePath, saveChoice, start, createStepPlan, cancelStepPlan, stop, runTests, accept, revert, toggleManual, showDiff,
+    savePath, autoPath, saveChoice, start, createStepPlan, cancelStepPlan, stop, runTests, accept, revert, toggleManual, showDiff,
   };
 }
 

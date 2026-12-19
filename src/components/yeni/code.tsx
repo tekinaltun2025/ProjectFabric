@@ -7,6 +7,7 @@ import type { StudioApi } from "../use-studio";
 import { formatDate, type ManualCheckDto, type RunDto, type StepPlanDto, type TestRunDto } from "@/lib/client-api";
 import { TYPE_LABEL, agentTitle, notReady } from "./format";
 import { MAX_LINES, STATUS_TONE, TEST_TONE, elapsedText, isLocalUrl, useCodePanel, type CodePanelApi, type OutLine } from "../use-code-panel";
+import FolderPicker from "./folder-picker";
 import { Badge, BusyLine, Button, Checkbox, ChoiceList, Disclosure, Field, Fold, Input, Modal, Notice, Page, PageHeader, Select, Spinner } from "./ui";
 
 type StepId = 1 | 2 | 3 | 4;
@@ -116,7 +117,8 @@ function Step({ n, title, open, done, summary, actionLabel, onToggle, testId, ch
 /* ---------------- 1 Klasör ---------------- */
 
 function FolderStep({ c, n, open, onToggle, onDone }: { c: CodePanelApi; n: StepId; open: boolean; onToggle: () => void; onDone: () => void }) {
-  const { ws, pathInput, setPathInput, pathBusy, pathError, savePath, phase } = c;
+  const { ws, pathInput, setPathInput, pathBusy, pathError, savePath, autoPath, phase } = c;
+  const [picking, setPicking] = useState(false);
   const locked = phase === "agent" || phase === "test";
   // Kayıtlı klasör değiştirilirken alan mevcut yolla dolar.
   useEffect(() => {
@@ -146,10 +148,34 @@ function FolderStep({ c, n, open, onToggle, onDone }: { c: CodePanelApi; n: Step
           }}
         />
       </Field>
-      {pathError && <Notice tone="removed" role="alert">{pathError}</Notice>}
-      <Button variant={ws ? "secondary" : "primary"} busy={pathBusy} disabled={!pathInput.trim() || (!!ws && pathInput.trim() === ws.path)} onClick={() => void savePath().then((ok) => ok && onDone())} data-testid="folder-save">
-        Kaydet
-      </Button>
+      {pathError && (
+        <Notice tone="removed" role="alert">
+          <span>{pathError}</span>
+          {/git deposu değil/.test(pathError) && pathInput.trim() && (
+            <Button variant="secondary" className="mt-3" busy={pathBusy} onClick={() => void autoPath(pathInput.trim()).then((ok) => ok && onDone())} data-testid="folder-init">
+              Bu klasörü git deposu yap ve kaydet
+            </Button>
+          )}
+        </Notice>
+      )}
+      <div className="flex flex-wrap items-center gap-2">
+        <Button variant={ws ? "secondary" : "primary"} busy={pathBusy} disabled={!pathInput.trim() || (!!ws && pathInput.trim() === ws.path)} onClick={() => void savePath().then((ok) => ok && onDone())} data-testid="folder-save">
+          Kaydet
+        </Button>
+        <Button variant="secondary" disabled={pathBusy} onClick={() => setPicking(true)} data-testid="folder-browse">Gözat…</Button>
+        <Button variant="secondary" disabled={pathBusy} onClick={() => void autoPath().then((ok) => ok && onDone())} data-testid="folder-auto" title="Documents altında proje adıyla yeni bir klasör açar, git deposu yapar ve seçer.">Otomatik oluştur</Button>
+      </div>
+      <p className="text-sm text-muted">Otomatik oluştur: proje adıyla Documents altında yeni bir klasör açar, git deposu yapar ve seçer.</p>
+      <FolderPicker
+        open={picking}
+        onOpenChange={setPicking}
+        start={pathInput.trim() || ws?.path}
+        onPick={(p) => {
+          setPicking(false);
+          setPathInput(p);
+          void savePath(p).then((ok) => ok && onDone());
+        }}
+      />
     </Step>
   );
 }

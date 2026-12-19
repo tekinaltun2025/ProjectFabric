@@ -24,7 +24,8 @@ const real = async (p: string): Promise<string> => {
 /** Alt klasörleriyle birlikte yasak sistem dizinleri. */
 const SYSTEM_TREES = ["/etc", "/usr", "/var", "/proc", "/sys", "/dev", "/boot", "/bin", "/sbin", "/lib", "/lib32", "/lib64", "/root", "/run", "/snap"];
 
-export async function validateWorkspacePath(input: unknown): Promise<string> {
+/** `allowNonGit`: yalnız git denetimi atlanır (klasörü git deposu yapmadan önce yol kurallarını sınamak için). */
+export async function validateWorkspacePath(input: unknown, opts: { allowNonGit?: boolean } = {}): Promise<string> {
   if (typeof input !== "string" || input.trim() === "" || input.includes("\0")) throw bad("Klasör yolu boş olamaz.");
   const raw = input.trim();
   if (!path.isAbsolute(raw)) throw bad("Klasör yolu mutlak olmalı (/ ile başlamalı).");
@@ -52,6 +53,7 @@ export async function validateWorkspacePath(input: unknown): Promise<string> {
   const runs = await real(runsDir());
   if (within(runs, p) || within(p, runs)) throw bad("Çalıştırma kayıtları klasörüyle çakışan yol seçilemez.");
 
+  if (opts.allowNonGit && !fs.existsSync(path.join(p, ".git"))) return p;
   if (!fs.existsSync(path.join(p, ".git"))) throw bad("Bu klasör bir git deposu değil (içinde .git yok). Önce `git init` yapın.");
   const top = await repoToplevel(p);
   if (top !== p) throw bad("Klasör bir git deposunun kökü olmalı (alt klasör olamaz).");

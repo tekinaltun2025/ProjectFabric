@@ -79,6 +79,9 @@ export const clientApi = {
   getWorkspace: (pid: string) => api<{ workspace: WorkspaceDto | null }>(`/api/projects/${pid}/workspace`),
   saveWorkspace: (pid: string, b: { path?: string; agentId?: string | null; modelProfileId?: string | null; testCommand?: string | null; testResultFile?: string | null }) =>
     api<{ workspace: WorkspaceDto }>(`/api/projects/${pid}/workspace`, { method: "PUT", body: JSON.stringify(b) }),
+  autoWorkspace: (pid: string, path?: string) => post<{ workspace: WorkspaceDto }>(`/api/projects/${pid}/workspace/auto`, path ? { path } : {}),
+  browseDirs: (path?: string) => api<{ path: string; parent: string | null; isGit: boolean; dirs: { name: string; git: boolean }[] }>(`/api/fs/dirs${path ? `?path=${encodeURIComponent(path)}` : ""}`),
+  makeFolder: (parent: string, name: string) => post<{ path: string }>("/api/fs/dirs", { parent, name }),
   listRuns: (pid: string) => api<RunsInfoDto>(`/api/projects/${pid}/runs`),
   startRun: (pid: string, planId?: string) => post<{ run: RunDto }>(`/api/projects/${pid}/runs`, planId ? { planId } : undefined),
   // --- adım adım kodlama ---
