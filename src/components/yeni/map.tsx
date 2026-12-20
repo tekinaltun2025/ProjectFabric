@@ -207,7 +207,11 @@ function PlanMapInner(p: Props) {
           }
         }}
       >
-        <Background variant={BackgroundVariant.Dots} gap={22} size={1.4} color={themeById(theme).tokens.edge} />
+        {theme === "pafta-pro" ? (
+          <Background variant={BackgroundVariant.Lines} gap={22} lineWidth={1} color={themeById(theme).tokens.edge} />
+        ) : (
+          <Background variant={BackgroundVariant.Dots} gap={22} size={1.4} color={themeById(theme).tokens.edge} />
+        )}
       </ReactFlow>
       {/* Gezinme düğmeleri: sağ altta, fikir kutusunun üstünde (kutunun yüksekliği --dock-h, çekmece açıkken sağ kenar --map-right ile kayar). Telefonda yalnız "Tümünü göster". */}
       <div

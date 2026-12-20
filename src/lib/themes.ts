@@ -64,6 +64,17 @@ export const THEMES: Theme[] = [
     },
   },
   {
+    id: "pafta-pro",
+    name: "Pafta Pro",
+    dark: true,
+    tokens: {
+      bg: "#0B1220", panel: "#111A2E", panel2: "#18243E", edge: "#22304F", edgeStrong: "#5B7099",
+      fg: "#DBE5F5", muted: "#93A7C9", primary: "#F5B544", onPrimary: "#2A1A00",
+      accent: "#F5B544", onAccent: "#2A1A00", accent2: "#F5B544",
+      added: "#4CC38A", modified: "#F59E6B", removed: "#F07A7A", focus: "#F5B544",
+    },
+  },
+  {
     id: "okyanus",
     name: "Okyanus Derinliği",
     dark: true,

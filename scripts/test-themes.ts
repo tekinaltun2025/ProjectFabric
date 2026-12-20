@@ -59,7 +59,7 @@ for (const [k, min] of [["termFg", 7], ["termMuted", 4.5], ["termTool", 4.5], ["
 }
 for (const t of THEMES) if (!css0.includes(`--color-term-bg:${TERMINAL.termBg}`)) fails.push(`${t.id}: terminal token CSS'e basılmadı`);
 
-assert.equal(THEMES.length, 12, "on iki tema");
+assert.equal(THEMES.length, 13, "on üç tema");
 assert.equal(new Set(THEMES.map((t) => t.id)).size, THEMES.length, "tema kimlikleri benzersiz");
 assert.equal(themeById("yok").id, "kagit", "bilinmeyen kimlik Kâğıt'a düşer");
 assert.ok(THEMES.every((t) => Object.values(t.tokens).every((v) => /^#[0-9a-f]{6}$/i.test(v))), "tüm değerler #RRGGBB");
